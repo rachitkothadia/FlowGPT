@@ -37,6 +37,15 @@ import FlowCore
 }
 
 @MainActor final class InsertionService: TextInsertion {
+    /// Electron builds their accessibility tree asynchronously after enabling it.
+    /// Warm the frontmost app on activation, before the user presses the shortcut.
+    static func prepareFrontmostApplication() {
+        guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
     private static var pasteInFlight = false
     private static var restoration: Task<Void, Never>?
     static func waitForPendingPaste() async { await restoration?.value }

@@ -129,8 +129,10 @@ private struct UpdateNotice: View {
     private var panel: NSPanel!
     private var status: NSStatusItem!
     private var updatePanel: NSPanel?
+    private var statusRecovery: Timer?
+    private var activationObserver: NSObjectProtocol?
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.regular)
         let checkingWindows = CommandLine.arguments.contains("--bridge-window-check")
         model = BrowserBridgeModel(enableShortcut: !checkingWindows && !CommandLine.arguments.contains("--bridge-no-shortcut"), designPreview: checkingWindows)
         settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 640), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -157,7 +159,21 @@ private struct UpdateNotice: View {
             status?.button?.toolTip = "FlowGpt · " + model.session.message
         }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        status.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "FlowGpt")
+        status.autosaveName = "FlowGPT.MainStatus"
+        status.behavior = []
+        status.isVisible = true
+        if let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "FlowGPT") {
+            image.size = NSSize(width: 18, height: 18); image.isTemplate = true
+            status.button?.image = image
+        } else { status.button?.title = "FG" }
+        status.button?.toolTip = "FlowGPT · Open dictation, history and settings"
+        statusRecovery = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.status?.isVisible = true }
+        }
+        InsertionService.prepareFrontmostApplication()
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { InsertionService.prepareFrontmostApplication() }
+        }
         let menu = NSMenu()
         let connection = NSMenuItem(title: "Connecting to ChatGPT…", action: nil, keyEquivalent: "")
         connection.isEnabled = false; menu.addItem(connection); menu.addItem(.separator())
@@ -201,7 +217,9 @@ private struct UpdateNotice: View {
     private func checkWindowLifecycle() {
         settings.close()
         var checks: [String: Bool] = ["closedSettingsRemainResident": !settings.isVisible,
-            "menuBarWithoutDock": NSApp.activationPolicy() == .accessory,
+            "dockFallbackAvailable": NSApp.activationPolicy() == .regular,
+            "menuBarRegistered": status.isVisible && status.button != nil,
+            "menuBarIconOrLabel": status.button?.image != nil || status.button?.title == "FG",
             "nonactivatingStrip": !panel.canBecomeKey && !panel.canBecomeMain]
         model.session.onState?(.starting)
         checks["stripVisibleDuringStartup"] = panel.isVisible
@@ -220,9 +238,12 @@ private struct UpdateNotice: View {
     @objc private func toggle() { model.toggle() }
     @objc private func connect() { model.browser.show() }
     @objc private func quit() { NSApp.terminate(nil) }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showSettings(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidBecomeActive(_ notification: Notification) { model?.permissions.refresh(); model?.refreshLaunchAtLogin() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        statusRecovery?.invalidate()
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         model.stopPolling()
         model.shortcuts.stop()
         Task { await model.session.shutdown(); await InsertionService.waitForPendingPaste(); NSApp.reply(toApplicationShouldTerminate: true) }

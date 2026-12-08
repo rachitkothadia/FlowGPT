@@ -20,7 +20,7 @@ public enum InsertionSafety {
         // state remains authoritative even when a range-mutation API exists.
         guard enabled != false else { return false }
         return explicitEditable == true || writableSelectedText || standardTextRole
-            || (hasSelectedRange && supportsTextRange)
+            || (hasSelectedRange && (supportsTextRange || supportsRangeReplacement))
     }
     public static func sameTarget(sameElement: Bool, sameWindow: Bool,
                                   originalIdentifier: String?, currentIdentifier: String?,

@@ -89,4 +89,16 @@ struct Flow11Tests {
             writableSelectedText: false, hasSelectedRange: false, supportsTextRange: false))
     }
 
+    @Test func focusedCustomEditorCanAdvertiseRangeReplacement() {
+        #expect(InsertionSafety.editableCapability(explicitEditable: nil, explicitReadOnly: nil,
+            enabled: true, standardTextRole: false, writableValue: false, writableSelectedText: false,
+            hasSelectedRange: true, supportsTextRange: false, supportsRangeReplacement: true))
+        #expect(!InsertionSafety.editableCapability(explicitEditable: nil, explicitReadOnly: nil,
+            enabled: true, standardTextRole: false, writableValue: false, writableSelectedText: false,
+            hasSelectedRange: false, supportsTextRange: false, supportsRangeReplacement: true))
+        #expect(!InsertionSafety.editableCapability(explicitEditable: nil, explicitReadOnly: true,
+            enabled: true, standardTextRole: false, writableValue: false, writableSelectedText: false,
+            hasSelectedRange: true, supportsTextRange: false, supportsRangeReplacement: true))
+    }
+
 }

@@ -42,3 +42,10 @@ For 1.2 permission and formatting details, see [the release notes](FLOWGPT_12.md
 
 
 [FlowGPT 1.3 changes and verification](https://github.com/rachitkothadia/FlowGPT/blob/main/Docs/FLOWGPT_13.md).
+
+## Menu bar and custom editors (1.3.4)
+FlowGpt registers a stable, template menu-bar icon and restores it if removed by the menu-bar service. A Dock icon provides a second way to reopen History and settings when macOS has insufficient menu-bar space. Closing the window keeps dictation running.
+
+Electron accessibility is prepared when you activate the destination app, before the dictation shortcut. Custom editors exposing a caret plus range-replacement capability can accept paste without a writable whole-document value. Explicit read-only/disabled fields and changed destinations stay blocked. Live Codex input verification is unavailable because the computer-control tool blocks access to Codex; this release does not claim that live check passed.
+
+On Windows the notification icon is restored after Explorer restarts or icon registration fails. Windows may place it under the ^ hidden-icons menu; users control promotion to the visible taskbar notification area.

@@ -42,7 +42,8 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
     double nextUpdateCheck=0;std::wstring announcedUpdate,startupNotice,noticePage=L"About";uint64_t noticedSession=0;
     DispatcherTimer timer{nullptr};HWND hwnd{};NOTIFYICONDATAW tray{};HICON icon{};flow::Hud hud;flow::Updates updates;
     std::unique_ptr<flow::AppController> controller;
-    std::wstring page=L"Home";bool background=false,preview=false,smoke=false,quitting=false,trayReady=false,tickActive=false;unsigned hotkeyChoice=0;double launched=flow::now();
+    std::wstring page=L"Home";UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");double nextTrayCheck=0;
+    bool background=false,preview=false,smoke=false,quitting=false,trayReady=false,tickActive=false;unsigned hotkeyChoice=0;double launched=flow::now();
     std::vector<std::pair<std::wstring,std::wstring>> devices;
     flow::Json uiChecks;int smokePhase=0;double smokeNext=0;TextBox searchBox{nullptr};StackPanel historyList{nullptr};
     App(){
@@ -78,9 +79,16 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
     std::wstring shortcutText()const{const wchar_t* values[]{L"Ctrl + Alt + Space",L"Ctrl + Alt + D",L"Ctrl + F8",L"Ctrl + Space"};return values[std::min(hotkeyChoice,3u)];}
     bool busy()const{return controller&&flow::busy(controller->session.state);}
     void addTray(){
-        tray.cbSize=sizeof(tray);tray.hWnd=hwnd;tray.uID=1;tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;tray.uCallbackMessage=TrayMessage;tray.hIcon=icon;
+        tray.cbSize=sizeof(tray);tray.hWnd=hwnd;tray.uID=1;tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;tray.uCallbackMessage=TrayMessage;tray.hIcon=icon?icon:LoadIconW(nullptr,IDI_APPLICATION);
+        tray.uFlags|=NIF_GUID;
+        tray.guidItem={0x8f0c79e5,0x6197,0x4eb7,{0x98,0x18,0x2e,0xac,0xc2,0x39,0x58,0xac}};
         wcscpy_s(tray.szTip,L"FlowGPT");trayReady=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
         if(trayReady){tray.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&tray);}
+    }
+    void maintainTray(){
+        if(flow::now()<nextTrayCheck)return;nextTrayCheck=flow::now()+5;
+        NOTIFYICONDATAW probe=tray;probe.uFlags=NIF_GUID|NIF_TIP;
+        if(!trayReady||!Shell_NotifyIconW(NIM_MODIFY,&probe)){trayReady=false;addTray();}
     }
     void hide(){if(trayReady)window.AppWindow().Hide();else if(controller){controller->message=L"Background icon is unavailable. Keep this window open or restart FlowGPT.";renderStatus();}}
     void OnLaunched(LaunchActivatedEventArgs const&){
@@ -114,7 +122,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         addTray();navigation.SelectedItem(navigation.MenuItems().GetAt(0));
         timer=DispatcherTimer();timer.Interval(std::chrono::milliseconds(50));timer.Tick([this](auto&&,auto&&){
             if(tickActive)return;tickActive=true;struct Reset{bool& value;~Reset(){value=false;}}reset{tickActive};
-            safely([this]{if(!controller||quitting)return;controller->tick();renderStatus();hud.update(controller->session.state,controller->microphone.audio.level());dictationNotice();renderUpdates();automaticUpdates();if(smoke&&flow::now()-launched>12)verifyUI();});
+            safely([this]{if(!controller||quitting)return;maintainTray();controller->tick();renderStatus();hud.update(controller->session.state,controller->microphone.audio.level());dictationNotice();renderUpdates();automaticUpdates();if(smoke&&flow::now()-launched>12)verifyUI();});
         });timer.Start();render();window.Activate();stage(L"Window activated");if(background)hide();
     }
     void registerHotkey(){
@@ -150,6 +158,9 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         if(smokePhase==0){
             check(background?L"startupWindowHidden":L"nativeWinUIWindowVisible",background?!IsWindowVisible(hwnd):IsWindowVisible(hwnd)!=FALSE);
             check(L"historyFixtureLoaded",controller->store.entries.size()==1);check(L"shortcutRegisteredInApp",controller->hotkeyReady);check(L"trayIconRegistered",trayReady);
+        Shell_NotifyIconW(NIM_DELETE,&tray);trayReady=false;nextTrayCheck=0;maintainTray();
+        check(L"trayIconRecoversAfterLoss",trayReady);
+        SendMessageW(hwnd,taskbarCreated,0,0);check(L"trayIconRecoversAfterExplorerRestart",trayReady);
             controller->browser.connected=true;renderStatus();check(L"connectedBadgeIsGreen",connectionText&&connectionText.Text()==L"ChatGPT connected"&&connectionIcon.Symbol()==Symbol::Accept);
             controller->browser.connected=false;controller->browser.needsLogin=true;renderStatus();check(L"signedOutBadgeIsExplicit",connectionText&&connectionText.Text()==L"Sign in required");controller->browser.needsLogin=false;
             navigation.SelectedItem(navigation.MenuItems().GetAt(1));next(1);return;
@@ -179,6 +190,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
     }
     static LRESULT CALLBACK procedure(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
         auto self=reinterpret_cast<App*>(data);if(!self)return DefSubclassProc(h,m,w,l);
+        if(m==self->taskbarCreated){Shell_NotifyIconW(NIM_DELETE,&self->tray);self->trayReady=false;self->nextTrayCheck=0;self->maintainTray();return 0;}
         if(m==WM_GETMINMAXINFO){auto limits=reinterpret_cast<MINMAXINFO*>(l);UINT dpi=GetDpiForWindow(h);limits->ptMinTrackSize={MulDiv(680,dpi,96),MulDiv(480,dpi,96)};return 0;}
         if((m==WM_CLOSE||(m==WM_SYSCOMMAND&&(w&0xfff0)==SC_CLOSE))&&!self->quitting){self->safely([self]{self->hide();});return 0;}
         if(m==WM_HOTKEY&&self->controller){self->safely([self]{self->controller->begin();});return 0;}
@@ -266,7 +278,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         theme.SelectionChanged([this,theme](auto&&,auto&&){safely([&]{int index=theme.SelectedIndex();if(index<0)return;navigation.RequestedTheme(index==1?ElementTheme::Light:index==2?ElementTheme::Dark:ElementTheme::Default);controller->store.setting(L"appearance",flow::JValue::CreateStringValue(index==1?L"Light":index==2?L"Dark":L"System"));});});content.Children().Append(theme);
     }
     void about(){
-        content.Children().Append(heading(L"Version 1.3.3 · Windows preview",18));
+        content.Children().Append(heading(L"Version 1.3.4 · Windows preview",18));
         content.Children().Append(label(L"Speak into your ChatGPT connection. Your dictations are saved on this computer.",14,true));
         content.Children().Append(heading(L"Updates",17));updateStatus=label(updates.state().message);content.Children().Append(updateStatus);
         updateAction=button(L"Check for updates",[this]{auto state=updates.state();if(busy())return;if(state.downloaded){if(updates.install(hwnd))quit();}else if(state.available)updates.download();else updates.check();});content.Children().Append(updateAction);renderUpdates();
