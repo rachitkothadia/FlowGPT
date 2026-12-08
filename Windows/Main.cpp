@@ -115,7 +115,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         controller=std::make_unique<flow::AppController>(hwnd,preview);
         if(!preview){try{flow::StartupRegistration().synchronize();}catch(...){startupNotice=L"Startup could not be registered. Open Settings to retry.";}}
         controller->changed=[this]{if(quitting)return;render();hud.update(controller->session.state,controller->microphone.audio.level());};
-        hud.finish=[this]{safely([this]{if(controller)controller->finish();});};
+        hud.finish=[this]{safely([this]{if(!controller)return;if(controller->session.state==flow::State::recording||controller->session.state==flow::State::starting)controller->finish();else controller->cancel();});};
         hud.showError=[this]{safely([this]{show();navigation.SelectedItem(navigation.MenuItems().GetAt(0));});};
         hotkeyChoice=unsigned(controller->store.settings.GetNamedNumber(L"shortcut",0));if(hotkeyChoice>3)hotkeyChoice=0;registerHotkey();
         auto appearance=controller->store.settings.GetNamedString(L"appearance",L"System");navigation.RequestedTheme(appearance==L"Dark"?ElementTheme::Dark:appearance==L"Light"?ElementTheme::Light:ElementTheme::Default);
