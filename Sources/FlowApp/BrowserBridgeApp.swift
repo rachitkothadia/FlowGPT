@@ -155,12 +155,15 @@ private struct UpdateNotice: View {
                 let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 hudDismissal = Task { @MainActor [weak self] in
                     guard let self else { return }
-                    for shift in [0.0, -7, 6, -5, 4, -2, 1, 0] {
+                    for frame in 0..<36 {
                         guard !Task.isCancelled else { return }
+                        let time = Double(frame) / 60
+                        let shift = sin(time * 55) * 7 * exp(-time * 5)
                         if !reduceMotion { panel.setFrameOrigin(NSPoint(x: origin.x + shift, y: origin.y)) }
-                        do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
+                        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                     }
                     guard !Task.isCancelled else { return }
+                    panel.setFrameOrigin(origin)
                     panel.orderOut(nil)
                 }
             } else if state.busy {
