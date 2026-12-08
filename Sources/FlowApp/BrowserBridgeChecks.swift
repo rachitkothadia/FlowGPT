@@ -227,7 +227,7 @@ import CoreAudio
           for (let i = 0; i < wave.length; i++) wave[i] = Math.sin(2 * Math.PI * 440 * i / 16000) * 0.5;
           const bytes = new Uint8Array(wave.buffer);
           let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-          a.push(btoa(binary));
+          await a.push(btoa(binary));
         }
         for (let i = 0; i < 100 && (a.state().queued === 0 || (!native && a.state().level === 0)); i++) await new Promise(r => setTimeout(r, 20));
         const buffered = a.state();

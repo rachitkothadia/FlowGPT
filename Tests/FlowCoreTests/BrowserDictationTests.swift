@@ -133,7 +133,7 @@ struct BrowserDictationTests {
         session.toggle(); await wait(.recording, session); session.finish(); await wait(.error, session)
         #expect(saved == browser.transcript && session.text == browser.transcript && browser.discards == 1)
     }
-    @Test @MainActor func presentationKeepsRawAndDiscardsOnlyOwnedUnformattedDraft() async {
+    @Test @MainActor func outputMatchesChatGPTWithoutListFormatting() async {
         let browser = FakeBrowser(), insertion = MockInsertion()
         browser.transcript = "Tasks: 1. shopping 2. Dad ला call कर"
         let session = BrowserDictationSession(browser: browser, insertion: insertion)
@@ -141,7 +141,18 @@ struct BrowserDictationTests {
         session.saveResult = { saved = $0 }
         session.toggle(); await wait(.recording, session); session.finish(); await wait(.success, session)
         #expect(saved?.raw == browser.transcript)
-        #expect(saved?.final == "Tasks:\n1. shopping\n2. Dad ला call कर")
+        #expect(saved?.final == browser.transcript)
         #expect(insertion.inserted == [saved!.final] && browser.discards == 1)
     }
+    @Test @MainActor func keepsWhitespaceAndNumberedPhrasesExactly() async {
+        let browser = FakeBrowser(), insertion = MockInsertion()
+        browser.transcript = "  Tasks: 1. shopping 2. call Dad\n$ 12.50  "
+        let session = BrowserDictationSession(browser: browser, insertion: insertion)
+        var saved: DictationResult?; session.saveResult = { saved = $0 }
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.success, session)
+        #expect(session.text == browser.transcript)
+        #expect(saved?.raw == browser.transcript && saved?.final == browser.transcript)
+        #expect(insertion.inserted == [browser.transcript])
+    }
+
 }

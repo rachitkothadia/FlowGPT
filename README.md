@@ -127,7 +127,7 @@ Speak into the field you are working in. FlowGPT records your voice, gets the tr
 | Saved connection | Keeps your own ChatGPT sign-in locally between launches. Expired sessions need sign-in again. |
 | Automatic insertion | Attempts to insert into your original field and restores the clipboard where supported. |
 | Local history | Saves searchable transcripts and the original returned text on your computer. |
-| Conservative formatting | Uses • for related item phrases, numbers for procedural actions, and symbols or ISO codes for identifiable currency amounts. |
+| Original output | Returns ChatGPT’s transcript unchanged, without additional list, numbering or currency rules. |
 | Updates | Checks GitHub at launch and every six hours, with a subtle notice. Windows opens the verified installer; Mac opens the verified DMG for manual replacement. |
 | Background operation | Keeps running in the menu bar or tray when you close the main window. |
 | Compact recording strip | Shows microphone levels, then a loader while transcription finishes. |

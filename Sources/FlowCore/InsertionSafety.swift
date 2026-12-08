@@ -19,7 +19,7 @@ public enum InsertionSafety {
         // The adapter only passes advertised flags. A real explicit disabled
         // state remains authoritative even when a range-mutation API exists.
         guard enabled != false else { return false }
-        return explicitEditable == true || writableSelectedText || (standardTextRole && writableValue)
+        return explicitEditable == true || writableSelectedText || standardTextRole
             || (hasSelectedRange && supportsTextRange)
     }
     public static func sameTarget(sameElement: Bool, sameWindow: Bool,

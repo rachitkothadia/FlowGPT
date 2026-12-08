@@ -64,8 +64,9 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
             do {
                 let transcript = try await browser.finish()
                 try Task.checkCancellation(); guard generation == token else { return }
-                let raw = try TextValidation.validate(transcript)
-                text = ConservativeFormatting.format(raw)
+                _ = try TextValidation.validate(transcript)
+                let raw = transcript
+                text = transcript
                 // Persist before clearing the owned draft or attempting insertion.
                 // If persistence fails the browser draft is kept for recovery.
                 try await saveResult?(DictationResult(raw: raw, final: text, mode: .verbatim))

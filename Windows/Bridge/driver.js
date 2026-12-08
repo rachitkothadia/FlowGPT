@@ -5,13 +5,16 @@
     if(action === 'fixtureStorage' && location.pathname === '/fixture.html') {if(expected)localStorage.setItem('flow-fixture',expected);return {value:localStorage.getItem('flow-fixture')||''};}
 
     const visible = e => e && e.getClientRects().length > 0;
-    const buttons = label => Array.from(document.querySelectorAll('button')).filter(e => visible(e) && e.getAttribute('aria-label') === label);
+    const aliases = {'Dictate':['dictate','dictate message','start dictation'], 'Stop dictation':['stop dictation','finish dictation','submit dictation'], 'Cancel dictation':['cancel dictation'], 'Cancel transcription':['cancel transcription']};
+    const buttons = label => Array.from(document.querySelectorAll('button')).filter(e => visible(e) && (aliases[label] || [label.toLowerCase()]).includes((e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || '').trim().toLowerCase()));
     const one = label => { const a = buttons(label); return a.length === 1 ? a[0] : null; };
     const editor = () => {
-      const a = Array.from(document.querySelectorAll('[contenteditable="true"][role="textbox"], #prompt-textarea, textarea')).filter(visible);
+      const primary = document.querySelector('#prompt-textarea');
+      if (visible(primary)) return primary;
+      const a = Array.from(document.querySelectorAll('[contenteditable="true"][role="textbox"], textarea')).filter(visible);
       const unique = [...new Set(a)]; return unique.length === 1 ? unique[0] : null;
     };
-    const text = () => { const e = editor(); if (!e) return ''; return (e.tagName === 'TEXTAREA' ? e.value : e.innerText).trim(); };
+    const text = () => { const e = editor(); if (!e) return ''; const value = e.tagName === 'TEXTAREA' ? e.value : e.innerText; return value.trim() ? value : '';  };
     const click = label => {
       const e = one(label);
       if (!e || e.disabled || e.getAttribute('aria-disabled') === 'true') return {error:'ChatGPT control unavailable: ' + label + '. Check the connection window.'};
@@ -19,11 +22,14 @@
     };
     const temporary = !!one('Turn off temporary chat');
     const mic = one('Dictate');
-    const ready = !!mic && !mic.disabled && mic.getAttribute('aria-disabled') !== 'true' && !!editor();
+    const stop = one('Stop dictation');
+    const recording = !!stop && !stop.disabled && stop.getAttribute('aria-disabled') !== 'true';
+    const transcribing = !!one('Cancel transcription');
+    const ready = !recording && !transcribing && !!mic && !mic.disabled && mic.getAttribute('aria-disabled') !== 'true' && !!editor();
     if (action === 'state') {
       const a = window.__flowAudio?.state() || {};
       const login = Array.from(document.querySelectorAll('button,a')).some(e => visible(e) && ['Log in','Sign in'].includes(e.textContent.trim()));
-      return {temporary, login, hasEditor:!!editor(), recording:!!one('Stop dictation') && !one('Stop dictation').disabled && !!one('Cancel dictation'), transcribing:!!one('Cancel transcription'), ready, text:text(), audioLevel:a.level || 0, audioQueued:a.queued || 0, audioFailed:!!a.failed, audioAttached:!!a.attached};
+      return {temporary, login, hasEditor:!!editor(), recording, transcribing, ready, text:text(), audioLevel:a.level || 0, audioQueued:a.queued || 0, audioFailed:!!a.failed, audioAttached:!!a.attached};
     }
     if (action === 'capture') { if (!window.__flowAudio) return {error:'The microphone bridge did not load. Reload the connection.'}; return await window.__flowAudio.begin(); }
     if (action === 'captureNative') { if (!window.__flowAudio) return {error:'The microphone bridge did not load. Reload the connection.'}; return await window.__flowAudio.begin(true); }
@@ -59,7 +65,7 @@
       return {ok:true};
     }
     return {error:'Unknown bridge action'};
-    
+
   };
   window.chrome.webview.addEventListener('message', async event => {
     const request = event.data;

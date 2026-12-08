@@ -78,7 +78,7 @@ class AppController {
     }
     void complete(const std::wstring& raw) {
         phase_=4;
-        textReadyAt=now();auto text=store.settings.GetNamedBoolean(L"readableFormatting",true)?readableTranscript(raw):raw;
+        textReadyAt=now();auto text=raw;
         try{store.save(text,raw);}catch(...){fail(L"History could not be saved; the ChatGPT draft was kept.");return;}
         historySavedAt=now();result=text;microphone.stop();cleanupPending_=true;auto cleanup=++cleanupGeneration_;
         browser.call(L"endAudio",[this,raw,cleanup](Json ended){

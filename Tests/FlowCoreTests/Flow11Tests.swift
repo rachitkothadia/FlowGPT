@@ -80,4 +80,13 @@ struct Flow11Tests {
         #expect(ReleaseVersion("1.1.0")! > ReleaseVersion("1.0.99")!)
         #expect(ReleaseVersion("1.1") == nil && ReleaseVersion("1.1.0-beta") == nil)
     }
+    @Test func searchAndAddressFieldsNeedNoAXValueSetter() {
+        #expect(InsertionSafety.editableCapability(explicitEditable: nil, explicitReadOnly: nil,
+            enabled: true, standardTextRole: true, writableValue: false,
+            writableSelectedText: false, hasSelectedRange: false, supportsTextRange: false))
+        #expect(!InsertionSafety.editableCapability(explicitEditable: nil, explicitReadOnly: true,
+            enabled: true, standardTextRole: true, writableValue: false,
+            writableSelectedText: false, hasSelectedRange: false, supportsTextRange: false))
+    }
+
 }

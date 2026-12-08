@@ -238,7 +238,7 @@ import FlowCore
     func insert(_ text: String, preserveClipboard: Bool) async throws -> InsertionOutcome {
         insertionDiagnostics = [:]
         try Task.checkCancellation(); guard !sent else { throw FlowError.insertion }
-        let text = try TextValidation.validate(text)
+        _ = try TextValidation.validate(text)
         let validated = try timed("stage.validation", { try validateTarget() })
         let current = validated.element
         let web = timed("stage.webAncestry", { validated.ancestors.contains { attribute($0, kAXRoleAttribute) as? String == "AXWebArea" } })

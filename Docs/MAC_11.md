@@ -9,11 +9,11 @@
 
 Closing the window keeps FlowGpt in the menu bar. Choose **Quit FlowGpt** from its menu to exit. **Settings → Start FlowGpt when I log in** enables background login launch using Apple's Service Management. macOS may ask you to approve it in Login Items; FlowGpt never changes another app's permissions.
 
-## Formatting
+## Output
+FlowGpt delivers ChatGPT's transcript without adding lists, bullets, numbering, currency substitutions or rewriting. The original and delivered transcript are identical. History preserves the result if insertion fails.
 
-FlowGpt uses instant native presentation, with no additional AI request. Outside authorized currency amount normalization and filler removal, it preserves returned words, word order, repeated speech, self-corrections, language scripts, names, numbers, technical terms, paths, and quotations. It detects coordinated item phrases and repeated actions without requiring introduction words. Related items use • bullets, procedural actions use numbered lines, and identifiable currency amounts use symbols or currency codes. Clear hesitation sounds can be removed. It does not guess lists from conversation, guess quotations, translate, rewrite grammar, or uppercase loud speech. Ambiguous fillers remain unchanged. Quoted text, code, URLs, and paths retain their literal content, even within a formatted list.
-
-History retains both the original returned transcript and the displayed version. **Copy original** appears whenever presentation differs. This preserves the transcription provider's output; FlowGpt cannot guarantee that provider recognized every spoken word correctly.
+## Input compatibility
+Standard editable text, search and address fields use the same focused-field insertion path across browsers and native apps. Password, explicitly read-only and disabled fields remain blocked. Focus must remain in the original destination; no automatic submit or Enter is sent. Protected applications and custom controls without usable accessibility support may require copying from History.
 
 ## Updates
 
