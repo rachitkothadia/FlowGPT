@@ -49,3 +49,6 @@ FlowGpt registers a stable, template menu-bar icon and restores it if removed by
 Electron accessibility is prepared when you activate the destination app, before the dictation shortcut. Custom editors exposing a caret plus range-replacement capability can accept paste without a writable whole-document value. Explicit read-only/disabled fields and changed destinations stay blocked. Live Codex input verification is unavailable because the computer-control tool blocks access to Codex; this release does not claim that live check passed.
 
 On Windows the notification icon is restored after Explorer restarts or icon registration fails. Windows may place it under the ^ hidden-icons menu; users control promotion to the visible taskbar notification area.
+
+## Capsule recovery (1.3.5)
+The waveform has a larger height range and more response at low input levels. Empty output or a failed operation shows a short damped jiggle, then dismisses the capsule. Reduce Motion disables the jiggle. Browser calls have a five-second limit; transcription has a thirty-second overall limit, with bounded cleanup. Click the loader or press the shortcut again to cancel processing. A stalled browser promise cannot hold the session busy indefinitely; History and settings remain available and a new dictation can start after cleanup. No words or formatting are added to ChatGPT output.

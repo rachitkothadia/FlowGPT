@@ -73,14 +73,15 @@ struct BrowserDictationTests {
         session.toggle(localPreview: true); await wait(.recording, session); session.finish(); await wait(.success, session)
         #expect(insertion.captures == 0 && insertion.inserts == 0 && session.text == browser.transcript)
     }
-    @Test @MainActor func rapidToggleDoesNotStartTwiceOrPasteTwice() async {
+    @Test @MainActor func repeatedShortcutCancelsProcessingWithoutPasting() async {
         let browser = FakeBrowser(), insertion = MockInsertion()
         let session = BrowserDictationSession(browser: browser, insertion: insertion)
         session.toggle()
         await wait(.recording, session)
+        browser.delay = .seconds(5)
         for _ in 0..<10 { session.toggle() }
-        await wait(.success, session)
-        #expect(browser.starts == 1 && browser.finishes == 1 && insertion.inserts == 1)
+        await wait(.cancelled, session)
+        #expect(browser.starts == 1 && insertion.inserts == 0)
     }
     @Test @MainActor func stopDuringStartupIsRememberedWithoutLosingTarget() async {
         let browser = FakeBrowser(), insertion = MockInsertion(); browser.startDelay = .milliseconds(80)
@@ -153,6 +154,26 @@ struct BrowserDictationTests {
         #expect(session.text == browser.transcript)
         #expect(saved?.raw == browser.transcript && saved?.final == browser.transcript)
         #expect(insertion.inserted == [browser.transcript])
+    }
+
+    @Test @MainActor func stalledTranscriptionTimesOutAndNextSessionWorks() async {
+        let browser = FakeBrowser(), insertion = MockInsertion()
+        browser.delay = .seconds(5)
+        let session = BrowserDictationSession(browser: browser, insertion: insertion, finishTimeout: .milliseconds(20))
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.error, session)
+        #expect(!session.state.busy && browser.cancels > 0 && insertion.inserts == 0)
+        browser.delay = .zero
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.success, session)
+        #expect(insertion.inserts == 1)
+    }
+    @Test @MainActor func emptyTranscriptClearsBusyStateAndCanRetry() async {
+        let browser = FakeBrowser(), insertion = MockInsertion(); browser.transcript = "   "
+        let session = BrowserDictationSession(browser: browser, insertion: insertion)
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.error, session)
+        #expect(!session.state.busy && insertion.inserts == 0 && browser.cancels == 1)
+        browser.transcript = "Next attempt"
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.success, session)
+        #expect(insertion.inserted == ["Next attempt"])
     }
 
 }

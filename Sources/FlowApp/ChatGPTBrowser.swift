@@ -146,7 +146,12 @@ private final class ConnectionWindow: NSWindow {
     }
     private func evaluate(_ action: String, expected: String = "", ignorePageError: Bool = false) async throws -> [String: Any] {
         try checkOrigin(ignorePageError: ignorePageError)
-        let value = try await webView.callAsyncJavaScript(Self.script, arguments: ["action": action, "expected": expected], in: nil, contentWorld: .page)
+        let payload = try await BrowserDeadline.run(timeout: .seconds(5)) { [webView] in
+            let value = try await webView.callAsyncJavaScript(Self.script, arguments: ["action": action, "expected": expected], in: nil, contentWorld: .page)
+            return try JSONSerialization.data(withJSONObject: value as Any)
+        }
+        try Task.checkCancellation()
+        let value = try JSONSerialization.jsonObject(with: payload)
         guard let result = value as? [String: Any] else { throw BrowserBridgeError.unavailable("ChatGPT returned an unreadable browser state.") }
         if let error = result["error"] as? String { throw BrowserBridgeError.unavailable(error) }
         if action == "state", result["hasEditor"] as? Bool == true { observedDraft = !(result["text"] as? String ?? "").isEmpty }
@@ -193,6 +198,7 @@ private final class ConnectionWindow: NSWindow {
                             if let failure = microphone.failure { throw BrowserBridgeError.unavailable(failure) }
                             if let data = microphone.peek() {
                                 _ = try await evaluate("feedAudio", expected: data.base64EncodedString())
+                                try Task.checkCancellation()
                                 microphone.acknowledge()
                             } else { try await Task.sleep(for: .milliseconds(20)) }
                         }
@@ -296,7 +302,8 @@ private final class ConnectionWindow: NSWindow {
     }
     func cancel() async {
         guard owned else { return }
-        recorderStartup?.cancel(); await recorderStartup?.value; recorderStartup = nil
+        recorderStartup?.cancel(); recorderStartup = nil
+        microphone.cancel(); audioLevel = 0
         // Do not throw away returned text if transcription already finished.
         _ = try? await evaluate("cancel")
         await releaseAudio()
@@ -305,11 +312,14 @@ private final class ConnectionWindow: NSWindow {
     private func releaseAudio() async {
         microphone.cancel()
         metering?.cancel(); metering = nil
-        audioPump?.cancel(); await audioPump?.value; audioPump = nil
+        audioPump?.cancel(); audioPump = nil
         guard webView.url?.scheme == "https", webView.url?.host == "chatgpt.com" else { return }
         // Cleanup must still run after a navigation/DOM error. A stored page error
         // blocks normal actions, but must not leave our owned microphone alive.
-        _ = try? await webView.callAsyncJavaScript("await window.__flowAudio?.end(); return true;", arguments: [:], in: nil, contentWorld: .page)
+        _ = try? await BrowserDeadline.run(timeout: .seconds(2)) { [webView] in
+            _ = try await webView.callAsyncJavaScript("await window.__flowAudio?.end(); return true;", arguments: [:], in: nil, contentWorld: .page)
+            return true
+        }
     }
     private func waitForComposer() async throws {
         let deadline = Date().addingTimeInterval(20)

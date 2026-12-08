@@ -104,7 +104,7 @@ private struct BridgeHUD: View {
     let session: BrowserDictationSession
     let browser: ChatGPTBrowser
     var body: some View {
-        FlowGptRecordingStrip(state: session.state, audioLevel: browser.audioLevel, finish: { session.finish() })
+        FlowGptRecordingStrip(state: session.state, audioLevel: browser.audioLevel, finish: { if session.state == .recording { session.finish() } else { session.cancel() } })
     }
 }
 
@@ -129,6 +129,7 @@ private struct UpdateNotice: View {
     private var panel: NSPanel!
     private var status: NSStatusItem!
     private var updatePanel: NSPanel?
+    private var hudDismissal: Task<Void, Never>?
     private var statusRecovery: Timer?
     private var activationObserver: NSObjectProtocol?
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -147,7 +148,22 @@ private struct UpdateNotice: View {
         model.session.onState = { [weak self] state in
             guard let self else { return }
             model.writeIntegrationReport()
-            if state.busy {
+            hudDismissal?.cancel()
+            if state == .error {
+                panel.orderFrontRegardless()
+                let origin = panel.frame.origin
+                let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                hudDismissal = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    for shift in [0.0, -7, 6, -5, 4, -2, 1, 0] {
+                        guard !Task.isCancelled else { return }
+                        if !reduceMotion { panel.setFrameOrigin(NSPoint(x: origin.x + shift, y: origin.y)) }
+                        do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
+                    }
+                    guard !Task.isCancelled else { return }
+                    panel.orderOut(nil)
+                }
+            } else if state.busy {
                 let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
                 if let frame = screen?.visibleFrame { panel.setFrameOrigin(NSPoint(x: frame.midX - 58, y: frame.minY + 2)) }
                 panel.orderFrontRegardless()
@@ -226,7 +242,7 @@ private struct UpdateNotice: View {
         checks["compactStrip"] = panel.frame.size == NSSize(width: 116, height: 44)
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         checks["stripAtUsableBottomEdge"] = screen.map { abs(panel.frame.minY - $0.visibleFrame.minY - 2) < 0.5 } ?? false
-        for state: SessionState in [.success, .attempted, .error, .cancelled] {
+        for state: SessionState in [.success, .attempted, .cancelled] {
             model.session.onState?(state)
             checks["noReopenAfter\(state.rawValue)"] = !settings.isVisible && !panel.isVisible
         }
@@ -242,6 +258,7 @@ private struct UpdateNotice: View {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidBecomeActive(_ notification: Notification) { model?.permissions.refresh(); model?.refreshLaunchAtLogin() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        hudDismissal?.cancel()
         statusRecovery?.invalidate()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         model.stopPolling()

@@ -325,14 +325,19 @@ struct FlowGptRecordingStrip: View {
             if state == .recording {
                 Button(action: finish) { Image(systemName: "mic.fill").font(.system(size: 14)).frame(width: 24, height: 26).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("Finish dictation")
-            } else { ProgressView().controlSize(.small).frame(width: 24, height: 28).accessibilityLabel("Processing dictation") }
+            } else if state == .error {
+                Image(systemName: "exclamationmark").frame(width: 24, height: 28).foregroundStyle(.orange).accessibilityLabel("No transcript captured")
+            } else {
+                Button(action: finish) { ProgressView().controlSize(.small).frame(width: 24, height: 28) }
+                    .buttonStyle(.plain).accessibilityLabel("Cancel processing")
+            }
             HStack(spacing: 3) {
                 ForEach(0..<7, id: \.self) { index in
                     let weight = [0.35, 0.65, 0.9, 1.0, 0.85, 0.55, 0.3][index]
                     Capsule().fill(state == .recording ? Color.white : Color.white.opacity(0.3))
-                        .frame(width: 2, height: state == .recording ? 3 + 19 * min(1, max(0, audioLevel)) * weight : 3)
+                        .frame(width: 2, height: state == .recording ? 3 + 25 * min(1, sqrt(max(0, audioLevel)) * 1.8) * weight : 3)
                 }
-            }.frame(width: 34, height: 24)
+            }.frame(width: 34, height: 28)
                 .animation(reduceMotion ? nil : .linear(duration: 0.08), value: audioLevel)
                 .accessibilityHidden(true)
         }

@@ -26,8 +26,9 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
     private var generation = UUID()
     private var work: Task<Void, Never>?
     private var stopAfterStart = false
-    public init(browser: any BrowserDictationDriver, insertion: any TextInsertion) {
-        self.browser = browser; self.insertion = insertion
+    private let finishTimeout: Duration
+    public init(browser: any BrowserDictationDriver, insertion: any TextInsertion, finishTimeout: Duration = .seconds(30)) {
+        self.browser = browser; self.insertion = insertion; self.finishTimeout = finishTimeout
     }
     private func set(_ state: SessionState, _ message: String) {
         self.state = state; self.message = message; onState?(state)
@@ -35,7 +36,7 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
     public func toggle(localPreview: Bool = false) {
         if state == .recording { finish(); return }
         if state == .starting { finish(); return }
-        guard !state.busy else { return }
+        if state.busy { cancel(); return }
         generation = UUID(); let token = generation
         text = ""; self.localPreview = localPreview
         stopAfterStart = false
@@ -43,13 +44,13 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
         set(.starting, "Starting ChatGPT dictation…")
         work = Task {
             do {
-                try await browser.start()
+                _ = try await BrowserDeadline.run(timeout: .seconds(25)) { [browser] in try await browser.start(); return true }
                 try Task.checkCancellation(); guard generation == token else { return }
                 set(.recording, "Recording your voice")
                 if stopAfterStart { finish() }
             } catch {
                 guard generation == token else { return }
-                await browser.cancel()
+                await cancelBrowser()
                 guard generation == token else { return }
                 set(.error, error.localizedDescription)
             }
@@ -62,8 +63,11 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
         set(.transcribing, "Waiting for ChatGPT transcription…")
         work = Task {
             do {
-                let transcript = try await browser.finish()
+                let transcript = try await BrowserDeadline.run(timeout: finishTimeout) { [browser] in try await browser.finish() }
                 try Task.checkCancellation(); guard generation == token else { return }
+                guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw BrowserBridgeError.unavailable("No speech captured. Try dictating again.")
+                }
                 _ = try TextValidation.validate(transcript)
                 let raw = transcript
                 text = transcript
@@ -72,7 +76,7 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
                 try await saveResult?(DictationResult(raw: raw, final: text, mode: .verbatim))
                 try Task.checkCancellation(); guard generation == token else { return }
                 var draftNotice = ""
-                do { try await browser.discard(raw) }
+                do { _ = try await BrowserDeadline.run(timeout: .seconds(5)) { [browser] in try await browser.discard(raw); return true } }
                 catch { draftNotice = " · ChatGPT draft kept; clear it before recording again" }
                 try Task.checkCancellation(); guard generation == token else { return }
                 if localPreview { set(.success, "Transcript saved in FlowGpt" + draftNotice); return }
@@ -83,7 +87,7 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
                     (outcome == .confirmed ? "Inserted" : "Saved; insertion could not be verified") + draftNotice)
             } catch {
                 guard generation == token else { return }
-                await browser.cancel()
+                await cancelBrowser()
                 guard generation == token else { return }
                 set(.error, error.localizedDescription)
             }
@@ -91,15 +95,17 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
     }
     public func cancel() {
         guard state.busy else { return }
-        let pending = work
-        generation = UUID(); pending?.cancel()
+        generation = UUID(); work?.cancel()
         stopAfterStart = false
         set(.starting, "Cancelling browser dictation…")
-        work = Task { await pending?.value; await browser.cancel(); insertion.reset(); set(.cancelled, "Cancelled") }
+        work = Task { await cancelBrowser(); insertion.reset(); set(.cancelled, "Cancelled") }
+    }
+    private func cancelBrowser() async {
+        _ = try? await BrowserDeadline.run(timeout: .seconds(3)) { [browser] in await browser.cancel(); return true }
     }
     public func shutdown() async {
         if state.busy { cancel() }
         await work?.value
-        await browser.cancel()
+        await cancelBrowser()
     }
 }

@@ -14,7 +14,7 @@ class Hud {
     HWND window_{};
     ULONG_PTR graphicsToken_{};
     bool active_=false,processing_=false,error_=false;
-    double errorUntil_=0;
+    double errorUntil_=0, errorStarted_=0;
     double targetLevel_=0,level_=0;
     HMONITOR monitor_{};
     static LRESULT CALLBACK procedure(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -23,7 +23,10 @@ class Hud {
         if(self){
             try{
                 if(m==WM_LBUTTONUP){if(self->error_){if(self->showError)self->showError();}else if(self->finish)self->finish();return 0;}
-                if(m==WM_TIMER){self->level_+=(self->targetLevel_-self->level_)*0.22;self->draw();return 0;}
+                if(m==WM_TIMER){
+                    if(self->error_&&now()>=self->errorUntil_){ShowWindow(h,SW_HIDE);self->active_=false;KillTimer(h,1);return 0;}
+                    self->level_+=(self->targetLevel_-self->level_)*0.3;
+                    if(self->error_)self->position();self->draw();return 0;}
                 if(m==WM_DISPLAYCHANGE||m==WM_DPICHANGED){self->position();self->draw();return 0;}
                 if(m==WM_PAINT){PAINTSTRUCT p;BeginPaint(h,&p);EndPaint(h,&p);return 0;}
             }catch(...){ShowWindow(h,SW_HIDE);self->active_=false;KillTimer(h,1);}
@@ -35,7 +38,10 @@ class Hud {
         MONITORINFO info{sizeof(info)};
         if(!GetMonitorInfoW(monitor_,&info)){monitor_=MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST);if(!GetMonitorInfoW(monitor_,&info))return;}
         UINT dpi=GetDpiForWindow(window_);int width=MulDiv(112,dpi,96),height=MulDiv(32,dpi,96);
-        SetWindowPos(window_,HWND_TOPMOST,(info.rcWork.left+info.rcWork.right-width)/2,info.rcWork.bottom-height-MulDiv(8,dpi,96),width,height,SWP_NOACTIVATE);
+        BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
+        double age=std::max(0.0,now()-errorStarted_);
+        int shake=error_&&animations?int(std::sin(age*55)*7*std::exp(-age*5)):0;
+        SetWindowPos(window_,HWND_TOPMOST,(info.rcWork.left+info.rcWork.right-width)/2+shake,info.rcWork.bottom-height-MulDiv(8,dpi,96),width,height,SWP_NOACTIVATE);
     }
     void draw(){
         if(!active_||!graphicsToken_)return;
@@ -62,7 +68,7 @@ class Hud {
                 Gdiplus::GraphicsPath mic;mic.AddArc(x-3.3f*scale,y-7*scale,6.6f*scale,6.6f*scale,180,180);mic.AddArc(x-3.3f*scale,y-2*scale,6.6f*scale,6.6f*scale,0,180);mic.CloseFigure();g.DrawPath(&ink,&mic);
                 g.DrawArc(&ink,x-6*scale,y-5*scale,12*scale,12*scale,0,180);g.DrawLine(&ink,x,y+7*scale,x,y+10*scale);
             }
-            for(int i=0;i<7;++i){float length=float(3+level_*(6+8*cos(i*0.85)))*scale;length=std::max(3.0f*scale,length);float bx=(46+i*6.5f)*scale;g.DrawLine(&ink,bx,y-length/2,bx,y+length/2);}
+            for(int i=0;i<7;++i){const double weights[]{0.35,0.65,0.9,1.0,0.85,0.55,0.3};float length=float(3+25*std::min(1.0,std::sqrt(std::max(0.0,level_))*1.8)*weights[i])*scale;length=std::max(3.0f*scale,length);float bx=(46+i*6.5f)*scale;g.DrawLine(&ink,bx,y-length/2,bx,y+length/2);}
             g.Flush(Gdiplus::FlushIntentionSync);
         }
         POINT destination{rect.left,rect.top},source{0,0};SIZE size{width,height};BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
@@ -80,7 +86,7 @@ public:
     }
     ~Hud(){KillTimer(window_,1);DestroyWindow(window_);if(graphicsToken_)Gdiplus::GdiplusShutdown(graphicsToken_);}
     void update(State state,double level){
-        if(state==State::error&&!error_)errorUntil_=now()+4;
+        if(state==State::error&&!error_){errorStarted_=now();errorUntil_=now()+0.6;}
         error_=state==State::error;
         if(!busy(state)&&(!error_||now()>=errorUntil_)){active_=false;monitor_=nullptr;KillTimer(window_,1);ShowWindow(window_,SW_HIDE);return;}
         processing_=state!=State::recording;targetLevel_=std::clamp(level,0.0,1.0);
