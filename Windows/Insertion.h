@@ -4,6 +4,7 @@
 #include <future>
 #include <optional>
 #include <utility>
+#include <cwctype>
 #include <ole2.h>
 
 namespace flow {
