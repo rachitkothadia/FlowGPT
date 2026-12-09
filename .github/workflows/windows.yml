@@ -83,6 +83,7 @@ jobs:
               Start-Sleep -Milliseconds 100
               $settings.Refresh()
               $settingsWindow = [FlowCapture]::FindWindow($null,'FlowGPT')
+              if ($settingsWindow -eq 0) { $settingsWindow = $settings.MainWindowHandle }
               $activated = (Get-Content Windows/out/x64/Release/ui-stage.txt -ErrorAction SilentlyContinue) -eq 'Window activated'
             } while (($settingsWindow -eq 0 -or -not $activated) -and -not $settings.HasExited -and [DateTime]::UtcNow -lt $settingsDeadline)
             if ($activated) { Start-Sleep -Milliseconds 500 }
