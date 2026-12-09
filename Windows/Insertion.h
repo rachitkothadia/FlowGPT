@@ -122,6 +122,7 @@ private:
     std::optional<std::wstring> captureValue_;
     struct LiveSelection { std::wstring before,middle,after; };
     std::optional<LiveSelection> captureSelection_;
+    bool captureNative_=false;
     PatternQuery query_;
     std::atomic<uint64_t> generation_{0};
     std::thread thread_;
@@ -178,6 +179,12 @@ private:
         auto epoch=focusEpoch_->load();ComPtr<IUIAutomationElement> raw;auto e=editor(&raw);auto id=runtimeId(e.Get());auto rawId=runtimeId(raw.Get());
         if(generation!=generation_||GetForegroundWindow()!=window_||nativeFocus()!=nativeFocus_||focusEpoch_->load()!=epoch||id.empty()||rawId.empty())return false;
         id_=std::move(id);rawId_=std::move(rawId);captureValue_.reset();captureSelection_.reset();
+        captureNative_=false;
+        if(auto native=readNativeSelection()){
+            captureNative_=true;captureSelection_=native;
+            captureValue_=native->before+native->middle+native->after;
+            return true;
+        }
         ComPtr<IUIAutomationValuePattern> baseline;
         if(SUCCEEDED(query_(e.Get(),UIA_ValuePatternId,__uuidof(IUIAutomationValuePattern),reinterpret_cast<void**>(baseline.GetAddressOf())))&&baseline){BSTR initial{};if(SUCCEEDED(baseline->get_CurrentValue(&initial))){captureValue_=initial?initial:L"";SysFreeString(initial);}}
         ComPtr<IUIAutomationTextPattern> pattern;
@@ -203,9 +210,40 @@ private:
         if(!before||!after||!middle)return{};
         return LiveSelection{*before,*middle,*after};
     }
+    std::optional<LiveSelection> readNativeSelection(){
+        wchar_t type[64]{};if(!nativeFocus_||!GetClassNameW(nativeFocus_,type,64))return{};
+        std::wstring name=type;for(auto& ch:name)ch=wchar_t(towupper(ch));
+        if(name!=L"EDIT"&&name.rfind(L"RICHEDIT",0)!=0)return{};
+        auto send=[&](UINT msg,WPARAM w,LPARAM l,DWORD_PTR& out){return SendMessageTimeoutW(nativeFocus_,msg,w,l,SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&out)!=0;};
+        DWORD_PTR size{};if(!send(WM_GETTEXTLENGTH,0,0,size)||size>1024*1024)return{};
+        std::vector<wchar_t> buffer(size+1);DWORD_PTR count{};
+        if(!send(WM_GETTEXT,buffer.size(),reinterpret_cast<LPARAM>(buffer.data()),count)||count>size)return{};
+        std::wstring text(buffer.data(),size_t(count));DWORD start{},end{};DWORD_PTR ignored{};
+        if(!send(EM_GETSEL,reinterpret_cast<WPARAM>(&start),reinterpret_cast<LPARAM>(&end),ignored)||start>end||end>text.size())return{};
+        return LiveSelection{text.substr(0,start),text.substr(start,end-start),text.substr(end)};
+    }
+    bool previewNative(const std::wstring& next,uint64_t generation){
+        auto fail=[&]{liveFailed_=true;return false;};auto current=readNativeSelection();
+        if(!current||!captureSelection_||!captureValue_)return fail();
+        std::wstring value=current->before+current->middle+current->after;
+        if(!liveActive_){
+            if(value!=*captureValue_||current->before!=captureSelection_->before||current->middle!=captureSelection_->middle||current->after!=captureSelection_->after)return fail();
+            livePrefix_=current->before;liveText_=current->middle;liveSuffix_=current->after;
+        }else if(value!=livePrefix_+liveText_+liveSuffix_||current->before!=livePrefix_+liveText_||!current->middle.empty())return fail();
+        if(next==liveText_)return true;
+        if(generation!=generation_||!validImpl())return fail();
+        DWORD_PTR ignored{};liveActive_=true;
+        if(!SendMessageTimeoutW(nativeFocus_,EM_SETSEL,livePrefix_.size(),livePrefix_.size()+liveText_.size(),SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&ignored))return fail();
+        if(generation!=generation_||!validImpl())return fail();
+        if(!SendMessageTimeoutW(nativeFocus_,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(next.c_str()),SMTO_ABORTIFHUNG|SMTO_BLOCK,250,&ignored))return fail();
+        liveText_=next;auto result=readNativeSelection();
+        if(!result||result->before!=livePrefix_+liveText_||!result->middle.empty()||result->after!=liveSuffix_)return fail();
+        return true;
+    }
     bool previewImpl(const std::wstring& next,uint64_t generation){
         auto fail=[&]{if(liveActive_)liveFailed_=true;return false;};
         if(generation!=generation_||liveFailed_||!validImpl())return fail();
+        if(captureNative_)return previewNative(next,generation);
         auto e=editor();ComPtr<IUIAutomationValuePattern> value;ComPtr<IUIAutomationTextPattern> pattern;
         if(!e||FAILED(query_(e.Get(),UIA_ValuePatternId,__uuidof(IUIAutomationValuePattern),reinterpret_cast<void**>(value.GetAddressOf())))||!value||
            FAILED(query_(e.Get(),UIA_TextPatternId,__uuidof(IUIAutomationTextPattern),reinterpret_cast<void**>(pattern.GetAddressOf())))||!pattern)return fail();

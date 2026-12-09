@@ -70,7 +70,7 @@ inline int nativeTests(){
                 check(L"liveEditorCaptured",live.capture());
                 check(L"liveFirstPartialInserted",live.previewForCheck(L"hello"));
                 check(L"livePartialReplaced",live.previewForCheck(L"hello world"));
-                check(L"liveFinalNotDuplicated",live.paste(target,L"hello world"));
+                check(L"liveFinalNotDuplicated",live.paste(target,L"hello world"));Sleep(250);messages();
                 wchar_t liveValue[256]{};SendMessageW(field,WM_GETTEXT,256,reinterpret_cast<LPARAM>(liveValue));
                 check(L"livePreservesSurroundingText",std::wstring(liveValue)==L"Before hello world after");
                 SendMessageW(field,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"User edit"));
