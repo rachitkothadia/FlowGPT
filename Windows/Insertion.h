@@ -120,6 +120,8 @@ private:
     std::atomic<bool> liveActive_{false},liveFailed_{false};
     std::wstring livePrefix_,liveSuffix_,liveText_;
     std::optional<std::wstring> captureValue_;
+    struct LiveSelection { std::wstring before,middle,after; };
+    std::optional<LiveSelection> captureSelection_;
     PatternQuery query_;
     std::atomic<uint64_t> generation_{0};
     std::thread thread_;
@@ -175,9 +177,11 @@ private:
         if(!focusSubscribed_||!nativeFocus_||!window_||GetForegroundWindow()!=window_||pid_==GetCurrentProcessId())return false;
         auto epoch=focusEpoch_->load();ComPtr<IUIAutomationElement> raw;auto e=editor(&raw);auto id=runtimeId(e.Get());auto rawId=runtimeId(raw.Get());
         if(generation!=generation_||GetForegroundWindow()!=window_||nativeFocus()!=nativeFocus_||focusEpoch_->load()!=epoch||id.empty()||rawId.empty())return false;
-        id_=std::move(id);rawId_=std::move(rawId);captureValue_.reset();
+        id_=std::move(id);rawId_=std::move(rawId);captureValue_.reset();captureSelection_.reset();
         ComPtr<IUIAutomationValuePattern> baseline;
         if(SUCCEEDED(query_(e.Get(),UIA_ValuePatternId,__uuidof(IUIAutomationValuePattern),reinterpret_cast<void**>(baseline.GetAddressOf())))&&baseline){BSTR initial{};if(SUCCEEDED(baseline->get_CurrentValue(&initial))){captureValue_=initial?initial:L"";SysFreeString(initial);}}
+        ComPtr<IUIAutomationTextPattern> pattern;
+        if(SUCCEEDED(query_(e.Get(),UIA_TextPatternId,__uuidof(IUIAutomationTextPattern),reinterpret_cast<void**>(pattern.GetAddressOf())))&&pattern)captureSelection_=readSelection(pattern.Get());
         return true;
     }
     bool validImpl(){
@@ -191,6 +195,14 @@ private:
         if(!range)return{};BSTR text{};if(FAILED(range->GetText(-1,&text)))return{};
         std::wstring result=text?text:L"";SysFreeString(text);return result;
     }
+    std::optional<LiveSelection> readSelection(IUIAutomationTextPattern* pattern){
+        ComPtr<IUIAutomationTextRange> doc,selection,prefix,suffix;ComPtr<IUIAutomationTextRangeArray> selected;
+        int count{};if(FAILED(pattern->get_DocumentRange(&doc))||!doc||FAILED(pattern->GetSelection(&selected))||!selected||FAILED(selected->get_Length(&count))||count!=1||FAILED(selected->GetElement(0,&selection))||!selection)return{};
+        if(FAILED(doc->Clone(&prefix))||FAILED(doc->Clone(&suffix))||!prefix||!suffix||FAILED(prefix->MoveEndpointByRange(TextPatternRangeEndpoint_End,selection.Get(),TextPatternRangeEndpoint_Start))||FAILED(suffix->MoveEndpointByRange(TextPatternRangeEndpoint_Start,selection.Get(),TextPatternRangeEndpoint_End)))return{};
+        auto before=rangeText(prefix.Get()),after=rangeText(suffix.Get()),middle=rangeText(selection.Get());
+        if(!before||!after||!middle)return{};
+        return LiveSelection{*before,*middle,*after};
+    }
     bool previewImpl(const std::wstring& next,uint64_t generation){
         auto fail=[&]{if(liveActive_)liveFailed_=true;return false;};
         if(generation!=generation_||liveFailed_||!validImpl())return fail();
@@ -198,11 +210,9 @@ private:
         if(!e||FAILED(query_(e.Get(),UIA_ValuePatternId,__uuidof(IUIAutomationValuePattern),reinterpret_cast<void**>(value.GetAddressOf())))||!value||
            FAILED(query_(e.Get(),UIA_TextPatternId,__uuidof(IUIAutomationTextPattern),reinterpret_cast<void**>(pattern.GetAddressOf())))||!pattern)return fail();
         BSTR raw{};if(FAILED(value->get_CurrentValue(&raw)))return fail();std::wstring current=raw?raw:L"";SysFreeString(raw);
-        ComPtr<IUIAutomationTextRange> doc,selection,prefix,suffix;ComPtr<IUIAutomationTextRangeArray> selected;
-        int count{};if(FAILED(pattern->get_DocumentRange(&doc))||FAILED(pattern->GetSelection(&selected))||!selected||FAILED(selected->get_Length(&count))||count!=1||FAILED(selected->GetElement(0,&selection)))return fail();
-        if(FAILED(doc->Clone(&prefix))||FAILED(doc->Clone(&suffix))||FAILED(prefix->MoveEndpointByRange(TextPatternRangeEndpoint_End,selection.Get(),TextPatternRangeEndpoint_Start))||FAILED(suffix->MoveEndpointByRange(TextPatternRangeEndpoint_Start,selection.Get(),TextPatternRangeEndpoint_End)))return fail();
-        auto before=rangeText(prefix.Get()),after=rangeText(suffix.Get()),middle=rangeText(selection.Get());
-        if(!before||!after||!middle)return fail();
+        auto snapshot=readSelection(pattern.Get());if(!snapshot)return fail();
+        const auto* before=&snapshot->before;const auto* after=&snapshot->after;const auto* middle=&snapshot->middle;
+        if(!liveActive_&&(!captureSelection_||captureSelection_->before!=*before||captureSelection_->middle!=*middle||captureSelection_->after!=*after)){liveFailed_=captureSelection_.has_value();return false;}
         if(!liveActive_&&(!captureValue_||*captureValue_!=current)){liveFailed_=true;return false;}
         if(!liveActive_){livePrefix_=*before;liveSuffix_=*after;liveText_=*middle;}
         else if(*before!=livePrefix_+liveText_||!middle->empty())return fail();
@@ -216,7 +226,8 @@ private:
         if(actual!=expected)return fail();
         liveText_=next;
         // Select only the provider-confirmed prefix to restore the caret after our text.
-        if(FAILED(pattern->get_DocumentRange(&doc)))return fail();
+        ComPtr<IUIAutomationTextRange> doc;
+        if(FAILED(pattern->get_DocumentRange(&doc))||!doc)return fail();
         ComPtr<IUIAutomationTextRange> caret;
         auto owned=livePrefix_+liveText_;BSTR search=SysAllocStringLen(owned.data(),UINT(owned.size()));
         HRESULT found=doc->FindText(search,FALSE,FALSE,&caret);SysFreeString(search);

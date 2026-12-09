@@ -63,6 +63,9 @@ inline int nativeTests(){
                 ClipboardLease newer;newer.write(target,speech);putFixtureClipboard(target,L"User copied newer text");newer.restore(target);check(L"newUserCopyPreserved",fixtureClipboard(target)==L"User copied newer text");
                 SendMessageW(field,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Before  after"));
                 SendMessageW(target,WM_APP+5,42,0);SendMessageW(field,EM_SETSEL,7,7);Sleep(100);messages();
+                Insertion movedCaret;check(L"liveCaretBaselineCaptured",movedCaret.capture());
+                SendMessageW(field,EM_SETSEL,0,0);check(L"liveStopsIfCaretMoved",!movedCaret.previewForCheck(L"must not replace"));
+                SendMessageW(field,EM_SETSEL,7,7);
                 Insertion live;
                 check(L"liveEditorCaptured",live.capture());
                 check(L"liveFirstPartialInserted",live.previewForCheck(L"hello"));
