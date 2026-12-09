@@ -317,7 +317,17 @@ import Darwin
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), let string = String(data: data, encoding: .utf8) { print(string) }
             return
         }
-        if NSRunningApplication.runningApplications(withBundleIdentifier: "in.vardaan.flow").contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) { return }
+        if CommandLine.arguments.contains("--unregister-login-item") {
+            do { try LoginService().set(false); print("FlowGPT login item disabled") }
+            catch { fputs("FlowGPT login item reset failed: \(error.localizedDescription)\n", stderr); exit(1) }
+            return
+        }
+        if NSRunningApplication.runningApplications(withBundleIdentifier: "in.vardaan.flow").contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+            if !CommandLine.arguments.contains("--background") {
+                DistributedNotificationCenter.default().postNotificationName(BrowserBridgeDelegate.reopenNotification, object: nil, userInfo: nil, deliverImmediately: true)
+            }
+            return
+        }
         if Bundle.main.object(forInfoDictionaryKey: "FlowBrowserBridge") as? Bool == true || CommandLine.arguments.contains("--browser-bridge") {
             let app = NSApplication.shared
             let delegate = BrowserBridgeDelegate()

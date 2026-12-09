@@ -133,8 +133,11 @@ private struct UpdateNotice: View {
     private var hudDismissal: Task<Void, Never>?
     private var statusRecovery: Timer?
     private var activationObserver: NSObjectProtocol?
+    private var settingsPresentation: Task<Void, Never>?
+    static let reopenNotification = Notification.Name("in.vardaan.flow.showSettings")
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(CommandLine.arguments.contains("--background") ? .accessory : .regular)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(reopenRequested(_:)), name: Self.reopenNotification, object: nil)
         let checkingWindows = CommandLine.arguments.contains("--bridge-window-check")
         model = BrowserBridgeModel(enableShortcut: !checkingWindows && !CommandLine.arguments.contains("--bridge-no-shortcut"), designPreview: checkingWindows)
         settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 640), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -199,7 +202,7 @@ private struct UpdateNotice: View {
         let menu = NSMenu()
         let connection = NSMenuItem(title: "Connecting to ChatGPT…", action: nil, keyEquivalent: "")
         connection.isEnabled = false; menu.addItem(connection); menu.addItem(.separator())
-        for (title, action) in [("Start / finish dictation", #selector(toggle)), ("Connect ChatGPT", #selector(connect)), ("History and settings", #selector(showSettings)), ("Quit FlowGpt", #selector(quit))] {
+        for (title, action) in [("Start / finish dictation", #selector(toggle)), ("Connect ChatGPT", #selector(connect)), ("Open FlowGPT", #selector(showSettings)), ("Quit FlowGpt", #selector(quit))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
         status.menu = menu
@@ -214,7 +217,7 @@ private struct UpdateNotice: View {
         editItem.submenu = edit; main.addItem(editItem); NSApp.mainMenu = main
         let loginLaunch = NSAppleEventManager.shared().currentAppleEvent?.eventID == AEEventID(kAEOpenApplication)
             && NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
-        if !CommandLine.arguments.contains("--background") && !loginLaunch { showSettings() }
+        if !CommandLine.arguments.contains("--background") && !loginLaunch { showSettings() } else { NSApp.setActivationPolicy(.accessory) }
         if checkingWindows { checkWindowLifecycle() }
         if !checkingWindows {
             model.updater.onAvailable = { [weak self] update in self?.showUpdateNotice(version: update.version) }
@@ -237,15 +240,31 @@ private struct UpdateNotice: View {
         notice.orderFrontRegardless()
     }
     private func checkWindowLifecycle() {
+        Task { @MainActor in await runWindowLifecycle() }
+    }
+    private func runWindowLifecycle() async {
+        try? await Task.sleep(for: .milliseconds(300))
+        let initiallyVisible = settings.isVisible && NSApp.activationPolicy() == .regular
         settings.performClose(nil)
-        var checks: [String: Bool] = ["closedSettingsRemainResident": !settings.isVisible,
+        var checks: [String: Bool] = ["freshLaunchShowsWindow": initiallyVisible,
+            "closedSettingsRemainResident": !settings.isVisible,
             "dockHiddenAfterClose": NSApp.activationPolicy() == .accessory,
             "menuBarRegistered": status.isVisible && status.button != nil,
             "menuBarIconOrLabel": status.button?.image != nil || status.button?.title == "FG",
             "nonactivatingStrip": !panel.canBecomeKey && !panel.canBecomeMain]
         showSettings()
+        try? await Task.sleep(for: .milliseconds(300))
         checks["settingsReopenFromMenu"] = settings.isVisible && NSApp.activationPolicy() == .regular
+        settings.setFrameOrigin(NSPoint(x: -20000, y: -20000))
         settings.performClose(nil)
+        DistributedNotificationCenter.default().postNotificationName(Self.reopenNotification, object: nil, userInfo: nil, deliverImmediately: true)
+        try? await Task.sleep(for: .milliseconds(300))
+        checks["relaunchSignalShowsWindow"] = settings.isVisible && NSApp.activationPolicy() == .regular
+        checks["reopenedWindowOnScreen"] = NSScreen.screens.contains { $0.visibleFrame.intersects(settings.frame) }
+        checks["reopenedWindowCanReceiveKeyboard"] = settings.canBecomeKey
+        checks["applicationUnhiddenOnReopen"] = !NSApp.isHidden
+        settings.performClose(nil)
+        try? await Task.sleep(for: .milliseconds(200))
         checks["dockHiddenAfterReclose"] = !settings.isVisible && NSApp.activationPolicy() == .accessory
         model.session.onState?(.starting)
         checks["stripVisibleDuringStartup"] = panel.isVisible
@@ -258,18 +277,30 @@ private struct UpdateNotice: View {
         }
         let report: [String: Any] = ["type": "Native window lifecycle fixture; no microphone, account or permissions changed", "checks": checks, "passed": checks.values.allSatisfy { $0 }]
         if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: URL(fileURLWithPath: "/tmp/flowgpt-window-check.json"), options: .atomic) }
-        NSApp.terminate(nil)
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === settings else { return true }
+        settingsPresentation?.cancel()
         sender.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
         return false
     }
     @objc private func showSettings() {
+        settingsPresentation?.cancel()
         NSApp.setActivationPolicy(.regular)
+        NSApp.unhide(nil)
+        if settings.isMiniaturized { settings.deminiaturize(nil) }
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(settings.frame) }) { settings.center() }
         settings.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        // Switching from accessory to regular may finish on the next event turn.
+        settingsPresentation = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            guard let self, !Task.isCancelled, settings.isVisible else { return }
+            NSApp.activate(ignoringOtherApps: true); settings.makeKeyAndOrderFront(nil)
+        }
     }
+    @objc private func reopenRequested(_ notification: Notification) { showSettings() }
     @objc private func toggle() { model.toggle() }
     @objc private func connect() { model.browser.show() }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -278,6 +309,8 @@ private struct UpdateNotice: View {
     func applicationDidBecomeActive(_ notification: Notification) { model?.permissions.refresh(); model?.refreshLaunchAtLogin() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hudDismissal?.cancel()
+        settingsPresentation?.cancel()
+        DistributedNotificationCenter.default().removeObserver(self)
         statusRecovery?.invalidate()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         model.stopPolling()
