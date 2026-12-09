@@ -7,7 +7,7 @@ public enum PanelPresentation: Equatable, Sendable {
         case .recording: self = .recording
         case .starting, .transcribing, .generating, .inserting: self = .processing
         case .error: self = .error
-        case .idle, .success, .attempted, .cancelled, .tip: self = .hidden
+        case .copied, .idle, .success, .attempted, .cancelled, .tip: self = .hidden
         }
     }
 }

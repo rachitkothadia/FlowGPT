@@ -61,6 +61,19 @@ inline int nativeTests(){
                 check(L"clipboardTextRestored",fixtureClipboard(target)==L"Original clipboard");bool customExact=false;if(OpenClipboard(target)){HANDLE h=GetClipboardData(custom);auto bytes=static_cast<const char*>(GlobalLock(h));customExact=bytes&&GlobalSize(h)>=23&&std::string(bytes)=="private fixture format";if(bytes)GlobalUnlock(h);CloseClipboard();}check(L"clipboardCustomFormatRestored",customExact);
                 auto restoredGraphics=graphicsBytes(target);check(L"clipboardBitmapRestored",!graphics.first.empty()&&restoredGraphics.first==graphics.first);check(L"clipboardMetafileRestored",!graphics.second.empty()&&restoredGraphics.second==graphics.second);
                 ClipboardLease newer;newer.write(target,speech);putFixtureClipboard(target,L"User copied newer text");newer.restore(target);check(L"newUserCopyPreserved",fixtureClipboard(target)==L"User copied newer text");
+                SendMessageW(field,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Before  after"));
+                SendMessageW(target,WM_APP+5,42,0);SendMessageW(field,EM_SETSEL,7,7);Sleep(100);messages();
+                Insertion live;
+                check(L"liveEditorCaptured",live.capture());
+                check(L"liveFirstPartialInserted",live.previewForCheck(L"hello"));
+                check(L"livePartialReplaced",live.previewForCheck(L"hello world"));
+                check(L"liveFinalNotDuplicated",live.paste(target,L"hello world"));
+                wchar_t liveValue[256]{};SendMessageW(field,WM_GETTEXT,256,reinterpret_cast<LPARAM>(liveValue));
+                check(L"livePreservesSurroundingText",std::wstring(liveValue)==L"Before hello world after");
+                SendMessageW(field,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"User edit"));
+                check(L"liveStopsAfterUserEdit",!live.previewForCheck(L"must not overwrite"));
+                SendMessageW(field,WM_GETTEXT,256,reinterpret_cast<LPARAM>(liveValue));
+                check(L"liveUserEditPreserved",std::wstring(liveValue)==L"User edit");
                 insertion.capture();SendMessageW(field,EM_SETREADONLY,TRUE,0);check(L"readOnlyTargetRefused",!insertion.valid());SendMessageW(field,EM_SETREADONLY,FALSE,0);
                 SendMessageW(field,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L""));SendMessageW(target,WM_APP+5,42,0);Sleep(100);
                 bool armed=false;unsigned queries=0;Insertion fieldRace([&](IUIAutomationElement* element,PATTERNID pattern,REFIID iid,void** value){
@@ -79,6 +92,9 @@ inline int nativeTests(){
         Hud hud;hud.update(State::recording,0.7);messages();check(L"popupVisible",IsWindowVisible(hud.handle())!=FALSE);check(L"popupNonactivating",(GetWindowLongPtrW(hud.handle(),GWL_EXSTYLE)&WS_EX_NOACTIVATE)!=0);
         RECT before{},after{};GetWindowRect(hud.handle(),&before);for(int i=0;i<5;++i){hud.update(State::recording,i*0.1);messages();}GetWindowRect(hud.handle(),&after);check(L"popupPositionStableDuringRecording",EqualRect(&before,&after)!=FALSE);
         hud.update(State::finished,0);check(L"popupHidesAfterFinish",IsWindowVisible(hud.handle())==FALSE);
+        hud.update(State::copied,0);check(L"copiedCapsuleVisible",IsWindowVisible(hud.handle())!=FALSE);
+        {auto until=now()+1.5;while(now()<until){messages();Sleep(20);}}check(L"copiedCapsuleDismisses",IsWindowVisible(hud.handle())==FALSE);
+        hud.update(State::finished,0);
         hud.update(State::error,0);check(L"errorPopupDoesNotDisappearAsSuccess",IsWindowVisible(hud.handle())!=FALSE);hud.update(State::finished,0);
         Browser browser(root/L"browser",true);browser.init();bool response=false;Json result;
         auto request=[&](const std::wstring& action,const std::wstring& expected=L""){
@@ -119,8 +135,8 @@ inline int nativeTests(){
             controller.begin(true);controller.session.local=false; // Model an unavailable external insertion target, without typing into any real app.
             check(L"missingTargetDoesNotStopNativeCapture",wait([&]{return controller.session.state==State::recording&&controller.recorderMs>0;},10));
             auto secondUntil=now()+0.4;while(now()<secondUntil){messages();controller.tick();Sleep(20);}controller.finish();
-            check(L"missingTargetStillSavesTranscript",wait([&]{return !busy(controller.session.state);},15)&&controller.session.state==State::finished&&controller.store.entries.size()==3&&controller.result==L"नमस्ते English मराठी 🎤");
-            check(L"missingTargetShowsHistoryRecovery",controller.message.find(L"Saved to History")!=std::wstring::npos);
+            check(L"missingTargetStillSavesTranscript",wait([&]{return !busy(controller.session.state);},15)&&controller.session.state==State::copied&&controller.store.entries.size()==3&&controller.result==L"नमस्ते English मराठी 🎤");
+            check(L"missingTargetShowsHistoryRecovery",controller.message==L"Copied");
         }
     }catch(const std::exception& e){checks.Insert(L"exception",JValue::CreateStringValue(wide(e.what())));}catch(const winrt::hresult_error& e){checks.Insert(L"exception",JValue::CreateNumberValue(e.code().value));}
     bool pass=true;for(auto pair:checks)if(pair.Value().ValueType()!=winrt::Windows::Data::Json::JsonValueType::Boolean||!pair.Value().GetBoolean())pass=false;

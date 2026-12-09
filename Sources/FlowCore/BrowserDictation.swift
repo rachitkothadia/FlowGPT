@@ -25,6 +25,8 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
     private let insertion: any TextInsertion
     private var generation = UUID()
     private var work: Task<Void, Never>?
+    private var liveFailed = false
+    private var previewBusy = false
     private var stopAfterStart = false
     private let finishTimeout: Duration
     public init(browser: any BrowserDictationDriver, insertion: any TextInsertion, finishTimeout: Duration = .seconds(30)) {
@@ -38,6 +40,7 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
         if state == .starting { finish(); return }
         if state.busy { cancel(); return }
         generation = UUID(); let token = generation
+        liveFailed = false; previewBusy = false
         text = ""; self.localPreview = localPreview
         stopAfterStart = false
         if localPreview { insertion.reset() } else { insertion.captureTarget() }
@@ -55,6 +58,14 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
                 set(.error, error.localizedDescription)
             }
         }
+    }
+    public func receiveLive(_ transcript: String) async {
+        guard state == .recording, !localPreview, !previewBusy, !liveFailed, !transcript.isEmpty,
+              let delivery = insertion as? any BrowserTextDelivery else { return }
+        let token = generation; previewBusy = true
+        defer { if generation == token { previewBusy = false } }
+        do { _ = try await delivery.preview(transcript) }
+        catch { if generation == token { liveFailed = true } }
     }
     public func finish() {
         if state == .starting { stopAfterStart = true; return }
@@ -81,7 +92,16 @@ public enum BrowserBridgeError: LocalizedError, Equatable {
                 try Task.checkCancellation(); guard generation == token else { return }
                 if localPreview { set(.success, "Transcript saved in FlowGpt" + draftNotice); return }
                 set(.inserting, "Inserting…")
-                let outcome = try await insertion.insert(text, preserveClipboard: true)
+                let outcome: InsertionOutcome
+                do {
+                    if liveFailed { throw FlowError.targetChanged }
+                    outcome = try await insertion.insert(text, preserveClipboard: true)
+                } catch {
+                    try Task.checkCancellation(); guard generation == token else { return }
+                    guard let delivery = insertion as? any BrowserTextDelivery else { throw error }
+                    try delivery.copyTranscript(text)
+                    set(.copied, "Copied"); return
+                }
                 try Task.checkCancellation(); guard generation == token else { return }
                 set(outcome == .confirmed ? .success : .attempted,
                     (outcome == .confirmed ? "Inserted" : "Saved; insertion could not be verified") + draftNotice)

@@ -36,7 +36,7 @@ import FlowCore
     }
 }
 
-@MainActor final class InsertionService: TextInsertion {
+@MainActor final class InsertionService: BrowserTextDelivery {
     /// Electron builds their accessibility tree asynchronously after enabling it.
     /// Warm the frontmost app on activation, before the user presses the shortcut.
     static func prepareFrontmostApplication() {
@@ -69,6 +69,8 @@ import FlowCore
     private var document: String?
     private var resolvedProxy: AXUIElement?
     private var resolvedEditor: AXUIElement?
+    private var capturedRegion: LiveTextRegion?
+    private var liveRegion: LiveTextRegion?
     private var sent = false
     private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
@@ -129,6 +131,24 @@ import FlowCore
             || [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(attribute(raw, kAXRoleAttribute) as? String ?? "") { return FocusedTarget(raw: raw, editor: raw) }
         // Contenteditable frameworks sometimes expose a focused child inside the editor.
         if let editor = ancestors(raw).first(where: editable) { return FocusedTarget(raw: raw, editor: editor) }
+        // Some Electron/web providers focus a container while marking the actual
+        // editor as a focused descendant. Resolve only an explicitly focused,
+        // editable descendant, never the first arbitrary text box on the page.
+        var focusedEditors: [AXUIElement] = []
+        var inspected = 0
+        let searchStarted = Date.timeIntervalSinceReferenceDate
+        func inspectFocused(_ node: AXUIElement, depth: Int) {
+            guard depth < 8, inspected < 48, Date.timeIntervalSinceReferenceDate - searchStarted < 0.1, focusedEditors.count < 2 else { return }
+            for child in (attribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? []).prefix(16) {
+                guard inspected < 48, Date.timeIntervalSinceReferenceDate - searchStarted < 0.1 else { return }; inspected += 1
+                AXUIElementSetMessagingTimeout(child, 0.05)
+                if attribute(child, kAXFocusedAttribute) as? Bool == true && editable(child) { focusedEditors.append(child) }
+                else { inspectFocused(child, depth: depth + 1) }
+                if focusedEditors.count > 1 { break }
+            }
+        }
+        inspectFocused(raw, depth: 0)
+        if focusedEditors.count == 1 { return FocusedTarget(raw: raw, editor: focusedEditors[0]) }
         // Native editors sometimes report their enclosing scroll view as focus.
         // Resolve only one actual editor, and only when the proxy publishes a
         // text insertion line. A canvas/shape proxy without caret evidence stays
@@ -170,7 +190,7 @@ import FlowCore
             ?? nodes.first { attribute($0, kAXRoleAttribute) as? String == kAXWindowRole }
     }
     func captureTarget() {
-        resolvedProxy = nil; resolvedEditor = nil
+        resolvedProxy = nil; resolvedEditor = nil; liveRegion = nil; capturedRegion = nil
         sent = false; pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if let pid, pid != ProcessInfo.processInfo.processIdentifier,
            focused(pid).map({ !editable($0.editor) }) ?? true {
@@ -183,8 +203,16 @@ import FlowCore
         window = element.flatMap { windowForElement($0, ancestors: nodes) }
         identifier = element.flatMap { fieldIdentifier($0) }
         document = documentURL(in: nodes)
+        if !nodes.contains(where: { attribute($0, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole }),
+           let element, let value = attribute(element, kAXValueAttribute) as? String,
+           let rangeValue = attribute(element, kAXSelectedTextRangeAttribute), CFGetTypeID(rangeValue) == AXValueGetTypeID() {
+            var range = CFRange()
+            if AXValueGetValue(unsafeDowncast(rangeValue, to: AXValue.self), .cfRange, &range) {
+                capturedRegion = try? LiveTextRegion(value: value, selection: NSRange(location: range.location, length: range.length))
+            }
+        }
     }
-    func reset() { pid = nil; element = nil; window = nil; identifier = nil; document = nil; sent = false; resolvedProxy = nil; resolvedEditor = nil }
+    func reset() { liveRegion = nil; capturedRegion = nil; pid = nil; element = nil; window = nil; identifier = nil; document = nil; sent = false; resolvedProxy = nil; resolvedEditor = nil }
     func diagnosticTarget() -> String {
         let app = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier } ?? "unknown"
         guard let element else { return "App=\(app), no focused accessibility element" }
@@ -244,10 +272,45 @@ import FlowCore
               range.length <= (before as NSString).length - range.location else { return nil }
         return (before as NSString).replacingCharacters(in: NSRange(location: range.location, length: range.length), with: text)
     }
+    func copyTranscript(_ text: String) throws { _ = try NativeClipboard().write(text) }
+    func preview(_ text: String) async throws -> Bool {
+        guard !text.isEmpty else { return false }
+        let target = try validateTarget(), current = target.element
+        guard writable(current, kAXSelectedTextAttribute), writable(current, kAXSelectedTextRangeAttribute),
+              let value = attribute(current, kAXValueAttribute) as? String,
+              let rangeValue = attribute(current, kAXSelectedTextRangeAttribute), CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return false }
+        var range = CFRange()
+        guard AXValueGetValue(unsafeDowncast(rangeValue, to: AXValue.self), .cfRange, &range) else { return false }
+        let continuing = liveRegion != nil
+        if liveRegion == nil { liveRegion = capturedRegion }
+        guard let capturedRegion else { return false }
+        if !continuing && (range.location != capturedRegion.range.location || range.length != capturedRegion.range.length) { throw FlowError.targetChanged }
+        guard var region = liveRegion else { return false }
+        let prior = region.range
+        if region.text == text { return true }
+        if value != region.value { throw FlowError.targetChanged }
+        if continuing, range.length != 0 || range.location != prior.location + prior.length { throw FlowError.targetChanged }
+        try region.replace(text, current: value)
+        try requireCurrentFocus(target)
+        var selection = CFRange(location: prior.location, length: prior.length)
+        guard let selectionValue = AXValueCreate(.cfRange, &selection),
+              AXUIElementSetAttributeValue(current, kAXSelectedTextRangeAttribute as CFString, selectionValue) == .success,
+              AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, text as CFString) == .success else { throw FlowError.insertion }
+        guard attribute(current, kAXValueAttribute) as? String == region.value else { throw FlowError.insertion }
+        liveRegion = region
+        var caret = CFRange(location: region.range.location + region.range.length, length: 0)
+        guard let caretValue = AXValueCreate(.cfRange, &caret),
+              AXUIElementSetAttributeValue(current, kAXSelectedTextRangeAttribute as CFString, caretValue) == .success else { throw FlowError.insertion }
+        return true
+    }
     func insert(_ text: String, preserveClipboard: Bool) async throws -> InsertionOutcome {
         insertionDiagnostics = [:]
         try Task.checkCancellation(); guard !sent else { throw FlowError.insertion }
         _ = try TextValidation.validate(text)
+        if liveRegion != nil {
+            guard try await preview(text) else { throw FlowError.insertion }
+            sent = true; return .confirmed
+        }
         let validated = try timed("stage.validation", { try validateTarget() })
         let current = validated.element
         let web = timed("stage.webAncestry", { validated.ancestors.contains { attribute($0, kAXRoleAttribute) as? String == "AXWebArea" } })

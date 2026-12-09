@@ -286,6 +286,10 @@ private final class ConnectionWindow: NSWindow {
         }
         throw BrowserBridgeError.unavailable("ChatGPT transcription timed out. Check its browser window; Flow has not pasted anything.")
     }
+    func liveTranscript() async -> String? {
+        guard owned, recorderReady, let state = try? await evaluate("state"), state["recording"] as? Bool == true else { return nil }
+        return state["text"] as? String
+    }
     func finishedInPage() async -> Bool {
         guard owned else { return false }
         if startupError != nil { return true }

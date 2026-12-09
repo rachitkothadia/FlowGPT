@@ -42,6 +42,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
     double nextUpdateCheck=0;std::wstring announcedUpdate,startupNotice,noticePage=L"About";uint64_t noticedSession=0;
     DispatcherTimer timer{nullptr};HWND hwnd{};NOTIFYICONDATAW tray{};HICON icon{};flow::Hud hud;flow::Updates updates;
     std::unique_ptr<flow::AppController> controller;
+    Button connectionAction{nullptr};
     std::wstring page=L"Home";UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");double nextTrayCheck=0;
     bool background=false,preview=false,smoke=false,quitting=false,trayReady=false,tickActive=false;unsigned hotkeyChoice=0;double launched=flow::now();
     std::vector<std::pair<std::wstring,std::wstring>> devices;
@@ -119,7 +120,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         hud.showError=[this]{safely([this]{show();navigation.SelectedItem(navigation.MenuItems().GetAt(0));});};
         hotkeyChoice=unsigned(controller->store.settings.GetNamedNumber(L"shortcut",0));if(hotkeyChoice>3)hotkeyChoice=0;registerHotkey();
         auto appearance=controller->store.settings.GetNamedString(L"appearance",L"System");navigation.RequestedTheme(appearance==L"Dark"?ElementTheme::Dark:appearance==L"Light"?ElementTheme::Light:ElementTheme::Default);
-        addTray();navigation.SelectedItem(navigation.MenuItems().GetAt(0));
+        addTray();navigation.SelectedItem(navigation.MenuItems().GetAt(args.find(L"--settings-preview")!=std::wstring::npos?2:0));
         timer=DispatcherTimer();timer.Interval(std::chrono::milliseconds(50));timer.Tick([this](auto&&,auto&&){
             if(tickActive)return;tickActive=true;struct Reset{bool& value;~Reset(){value=false;}}reset{tickActive};
             safely([this]{if(!controller||quitting)return;maintainTray();controller->tick();renderStatus();hud.update(controller->session.state,controller->microphone.audio.level());dictationNotice();renderUpdates();automaticUpdates();if(smoke&&flow::now()-launched>12)verifyUI();});
@@ -209,6 +210,7 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
     void quit(){if(quitting)return;quitting=true;if(timer)timer.Stop();hud.update(flow::State::finished,0);if(controller){controller->cancel();controller.reset();}UnregisterHotKey(hwnd,1);Shell_NotifyIconW(NIM_DELETE,&tray);Exit();}
     void renderStatus(){if(!controller||!status)return;auto state=controller->session.state;status.Text(flow::busy(state)||state!=flow::State::idle?controller->message:controller->browser.status);
         status.Foreground(state==flow::State::error?tint(206,90,73):tint(128,128,128));
+        if(connectionAction)connectionAction.Content(box_value(controller->browser.connected?L"Connected · Manage":L"Connect ChatGPT"));
         if(connectionText){bool ready=controller->browser.connected;bool login=controller->browser.needsLogin;auto color=ready?tint(67,156,109):login?tint(190,117,48):tint(112,142,189);
             connectionText.Text(ready?L"ChatGPT connected":login?L"Sign in required":L"Connecting to ChatGPT");connectionText.Foreground(color);connectionIcon.Foreground(color);connectionIcon.Symbol(ready?Symbol::Accept:login?Symbol::Contact:Symbol::Sync);connectionBadge.Background(ready?tint(67,156,109,28):login?tint(190,117,48,28):tint(112,142,189,28));}
         if(captureText){bool on=controller->microphone.running(),error=FAILED(controller->microphone.error());captureIcon.Symbol(Symbol::Microphone);captureText.Text(error?L"Check microphone":on?L"Microphone on":L"Microphone idle");auto color=error?tint(206,90,73):on?tint(67,156,109):tint(128,128,128);captureIcon.Foreground(color);captureText.Foreground(color);captureBadge.Background(tint(128,128,128,16));}
@@ -218,10 +220,12 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         if(memory){void* p=GlobalLock(memory);if(p){memcpy(p,text.c_str(),(text.size()+1)*sizeof(wchar_t));GlobalUnlock(memory);EmptyClipboard();if(!SetClipboardData(CF_UNICODETEXT,memory))GlobalFree(memory);}else GlobalFree(memory);}CloseClipboard();
     }
     void render(){
-        if(!content||!controller||quitting)return;content.Children().Clear();status=nullptr;updateStatus=nullptr;updateAction=nullptr;primaryAction=nullptr;searchBox=nullptr;historyList=nullptr;connectionText=nullptr;captureText=nullptr;
+        if(!content||!controller||quitting)return;content.Children().Clear();status=nullptr;updateStatus=nullptr;updateAction=nullptr;primaryAction=nullptr;connectionAction=nullptr;searchBox=nullptr;historyList=nullptr;connectionText=nullptr;captureText=nullptr;
         content.Children().Append(heading(page==L"Home"?L"Dictate, then keep going.":page==L"History"?L"Your history":page==L"Settings"?L"Settings":L"About FlowGPT"));
-        connectionBadges();
-        status=label(controller->message,14,true);content.Children().Append(status);renderStatus();
+        if(page!=L"Settings")connectionBadges();
+        status=label(controller->message,14,true);
+        if(page!=L"Settings")content.Children().Append(status);
+        renderStatus();
         if(page==L"Home"){
             StackPanel instructions;instructions.Spacing(12);instructions.Children().Append(sectionTitle(Symbol::Keyboard,L"Your dictation shortcut"));
             auto shortcut=heading(shortcutText(),22);instructions.Children().Append(shortcut);
@@ -259,26 +263,22 @@ struct App : ApplicationT<App,winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataP
         catch(...){recover(E_FAIL);}
     }
     void settings(){
-        content.Children().Append(heading(L"Connection",17));content.Children().Append(label(L"Use your own ChatGPT account. Sign in again if your session expires.",14,true));
-        auto connect=button(L"Manage connection",[this]{controller->browser.show();});connect.IsEnabled(!busy());content.Children().Append(connect);
-        auto reconnect=button(L"Reconnect",[this]{controller->browser.reload();});reconnect.IsEnabled(!busy());content.Children().Append(reconnect);
-        content.Children().Append(heading(L"Microphone",17));ComboBox inputs;inputs.HorizontalAlignment(HorizontalAlignment::Stretch);inputs.Items().Append(box_value(L"System default"));
+        content.Children().Append(sectionTitle(Symbol::Link,L"ChatGPT"));
+        auto connect=button(controller->browser.connected?L"Connected · Manage":L"Connect ChatGPT",[this]{controller->browser.show();});connect.IsEnabled(!busy());connectionAction=connect;content.Children().Append(connect);
+        content.Children().Append(sectionTitle(Symbol::Microphone,L"Microphone"));ComboBox inputs;inputs.HorizontalAlignment(HorizontalAlignment::Stretch);inputs.Items().Append(box_value(L"System default"));
         try{devices=flow::microphones();for(auto& d:devices)inputs.Items().Append(box_value(d.second));}catch(...){devices.clear();}
         int selected=0;auto stored=controller->store.settings.GetNamedString(L"microphone",L"");for(size_t i=0;i<devices.size();++i)if(devices[i].first==stored)selected=int(i)+1;inputs.SelectedIndex(selected);inputs.IsEnabled(!busy());
         inputs.SelectionChanged([this,inputs,options=devices](auto&&,auto&&){safely([&]{int index=inputs.SelectedIndex();if(index<0||busy()||size_t(index)>options.size())return;controller->store.setting(L"microphone",flow::JValue::CreateStringValue(index==0?L"":options[size_t(index-1)].first));});});content.Children().Append(inputs);
         content.Children().Append(button(L"Microphone permissions",[]{ShellExecuteW(nullptr,L"open",L"ms-settings:privacy-microphone",nullptr,nullptr,SW_SHOWNORMAL);}));
-        content.Children().Append(heading(L"Shortcut",17));ComboBox shortcut;for(auto s:{L"Ctrl + Alt + Space",L"Ctrl + Alt + D",L"Ctrl + F8",L"Ctrl + Space"})shortcut.Items().Append(box_value(s));shortcut.SelectedIndex(int(hotkeyChoice));shortcut.IsEnabled(!busy());
+        content.Children().Append(sectionTitle(Symbol::Keyboard,L"Shortcut"));ComboBox shortcut;for(auto s:{L"Ctrl + Alt + Space",L"Ctrl + Alt + D",L"Ctrl + F8",L"Ctrl + Space"})shortcut.Items().Append(box_value(s));shortcut.SelectedIndex(int(hotkeyChoice));shortcut.IsEnabled(!busy());
         shortcut.SelectionChanged([this,shortcut](auto&&,auto&&){safely([&]{if(shortcut.SelectedIndex()<0||busy())return;hotkeyChoice=unsigned(shortcut.SelectedIndex());registerHotkey();controller->store.setting(L"shortcut",flow::JValue::CreateNumberValue(hotkeyChoice));renderStatus();});});content.Children().Append(shortcut);
         content.Children().Append(sectionTitle(Symbol::Play,L"Start with Windows"));
-        ToggleSwitch startup;startup.Header(box_value(L"Start FlowGPT in the tray when I sign in"));startup.IsOn(flow::startupEnabled());startup.Toggled([this,startup](auto&&,auto&&){safely([&]{flow::startup(startup.IsOn());startupNotice.clear();});});content.Children().Append(startup);
-        content.Children().Append(label(L"Your choice stays saved through updates. If Windows disables startup, enable FlowGPT in Windows startup settings.",13,true));
-        content.Children().Append(button(L"Windows startup settings",[]{ShellExecuteW(nullptr,L"open",L"ms-settings:startupapps",nullptr,nullptr,SW_SHOWNORMAL);}));
-        content.Children().Append(label(L"Preserves words, repetitions, languages and scripts. The original text stays in History.",13,true));
-        content.Children().Append(heading(L"Appearance",17));ComboBox theme;for(auto name:{L"System",L"Light",L"Dark"})theme.Items().Append(box_value(name));auto current=controller->store.settings.GetNamedString(L"appearance",L"System");theme.SelectedIndex(current==L"Light"?1:current==L"Dark"?2:0);
+        ToggleSwitch startup;startup.Header(box_value(L"Launch at sign-in"));startup.IsOn(flow::startupEnabled());startup.Toggled([this,startup](auto&&,auto&&){safely([&]{flow::startup(startup.IsOn());startupNotice.clear();});});content.Children().Append(startup);
+        content.Children().Append(sectionTitle(Symbol::Setting,L"Appearance"));ComboBox theme;for(auto name:{L"System",L"Light",L"Dark"})theme.Items().Append(box_value(name));auto current=controller->store.settings.GetNamedString(L"appearance",L"System");theme.SelectedIndex(current==L"Light"?1:current==L"Dark"?2:0);
         theme.SelectionChanged([this,theme](auto&&,auto&&){safely([&]{int index=theme.SelectedIndex();if(index<0)return;navigation.RequestedTheme(index==1?ElementTheme::Light:index==2?ElementTheme::Dark:ElementTheme::Default);controller->store.setting(L"appearance",flow::JValue::CreateStringValue(index==1?L"Light":index==2?L"Dark":L"System"));});});content.Children().Append(theme);
     }
     void about(){
-        content.Children().Append(heading(L"Version 1.3.5 · Windows preview",18));
+        content.Children().Append(heading(L"Version 1.4.0 · Windows preview",18));
         content.Children().Append(label(L"Speak into your ChatGPT connection. Your dictations are saved on this computer.",14,true));
         content.Children().Append(heading(L"Updates",17));updateStatus=label(updates.state().message);content.Children().Append(updateStatus);
         updateAction=button(L"Check for updates",[this]{auto state=updates.state();if(busy())return;if(state.downloaded){if(updates.install(hwnd))quit();}else if(state.available)updates.download();else updates.check();});content.Children().Append(updateAction);renderUpdates();

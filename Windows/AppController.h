@@ -4,6 +4,7 @@
 
 namespace flow {
 class AppController {
+    bool previewPending_=false,previewUnavailable_=false;std::wstring lastPreview_;
     bool historyReady_=false, queryPending_=false, feedPending_=false, commandPending_=false;
     bool targetPending_=false,targetUsable_=false,pastePending_=false,cleanupPending_=false,inTick_=false,fixture_=false;
     unsigned probeFailures_=0;
@@ -40,6 +41,10 @@ class AppController {
         if(!busy(session.state)) {
             if(ready&&!temporary&&!browser.hasDraft&&!cleanupPending_)browser.call(L"prepare",[](Json){});
             if(browser.connected)recovery_.ready();return;
+        }
+        if(session.state==State::recording&&phase_==3&&!session.local&&targetUsable_&&!targetPending_&&!previewPending_&&!previewUnavailable_){
+            auto live=std::wstring(state.GetNamedString(L"text",L""));
+            if(!live.empty()&&live!=lastPreview_){lastPreview_=live;previewPending_=true;insertion.beginPreview(live);}
         }
         if(browser.needsLogin){fail(L"Open Manage connection and sign in to ChatGPT");return;}
         if(state.GetNamedBoolean(L"audioFailed",false)){fail(L"Audio buffer filled. No incomplete text was pasted.");return;}
@@ -93,7 +98,8 @@ class AppController {
         const bool insert=canInsertTranscript(session.local,targetPending_,targetUsable_);
         if(!insert){targetPending_=false;insertion.cancel(owner_);}
         session.state=insert?State::inserting:State::finished;
-        message=insert?L"Adding your text…":session.local?L"Saved to History.":L"Saved to History. Automatic typing is unavailable in this field. Open History to copy your text.";pasteAt_=0;pastePending_=false;notify();
+        if(!insert&&!session.local){session.state=copyTranscript(owner_,result)?State::copied:State::error;}
+        message=insert?L"Adding your text…":session.local?L"Saved to History.":session.state==State::copied?L"Copied":L"Clipboard unavailable. Your text is in History.";pasteAt_=0;pastePending_=false;notify();
     }
 public:
     Store store;
@@ -118,7 +124,7 @@ public:
         if(!historyReady_){message=L"Resolve local history storage before recording";notify();return;}
         if(busy(session.state)){cancel();return;}
         DWORD pid{};GetWindowThreadProcessId(GetForegroundWindow(),&pid);preview=preview||pid==GetCurrentProcessId();
-        session.begin(preview);result.clear();draftNotice.clear();stable_.clear();phase_=0;frozen_=stopSent_=false;queryPending_=feedPending_=commandPending_=false;targetUsable_=false;probeFailures_=0;pasteAt_=0;drainedAt_=0;emptyReadyAt_=0;startAt_=now();recorderMs=0;
+        session.begin(preview);previewPending_=previewUnavailable_=false;lastPreview_.clear();result.clear();draftNotice.clear();stable_.clear();phase_=0;frozen_=stopSent_=false;queryPending_=feedPending_=commandPending_=false;targetUsable_=false;probeFailures_=0;pasteAt_=0;drainedAt_=0;emptyReadyAt_=0;startAt_=now();recorderMs=0;
         finalizer_.reset();
         message=L"Starting microphone…";
         // Capture must not wait for cross-process UI Automation providers.
@@ -139,6 +145,7 @@ public:
     void tickImpl() {
         if(restoreAt_&&now()>=restoreAt_){restoreAt_=0;insertion.restoreLater(owner_);}
         browser.tick();
+        if(previewPending_){auto done=insertion.previewed();if(done.has_value()){previewPending_=false;previewUnavailable_=!*done;}}
         if(targetPending_){auto captured=insertion.captured();if(captured.has_value()){targetPending_=false;targetUsable_=*captured;}}
         if(busy(session.state)&&session.state!=State::inserting) {
             if(FAILED(microphone.error())){fail(L"Microphone access failed or device disconnected. Check Windows microphone privacy and selected device.");return;}
@@ -153,8 +160,8 @@ public:
                 pastePending_=true;insertion.beginPaste(owner_,result);return;}
             auto pasted=insertion.pasted();if(!pasted.has_value())return;
             pasteDelivered_=*pasted;pasteDeliveredAt=now();restoreAt_=now()+0.7;
-            session.state=pasteDelivered_?State::attempted:State::finished;
-            message=(pasteDelivered_?L"Saved to History and sent to your text area.":L"Saved to History. This text area could not accept automatic paste.")+draftNotice;notify();
+            session.state=pasteDelivered_?State::attempted:(copyTranscript(owner_,result)?State::copied:State::error);
+            message=(pasteDelivered_?L"Saved to History and sent to your text area.":session.state==State::copied?L"Copied":L"Clipboard unavailable. Your text is in History.")+draftNotice;notify();
             return;
         }
         if(!queryPending_&&browser.ready()){queryPending_=true;auto token=session.generation;browser.call(L"state",[this,token](Json j){queryPending_=false;if(token!=session.generation)return;page(j);});}
@@ -164,6 +171,6 @@ public:
         if(inTick_)return;inTick_=true;struct Reset{bool& flag;~Reset(){flag=false;}}reset{inTick_};
         try{tickImpl();}catch(const winrt::hresult_error& e){lastError=e.code().value;try{fail(L"A recording operation failed. Any saved text remains in History.");}catch(...){session.cancel();session.state=State::error;}}catch(...){lastError=E_FAIL;try{fail(L"A recording operation failed. Any saved text remains in History.");}catch(...){session.cancel();session.state=State::error;}}
     }
-    std::wstring diagnostics() const {Json o;o.Insert(L"version",JValue::CreateStringValue(L"1.3.5-windows-preview"));o.Insert(L"recorderPhase",JValue::CreateNumberValue(phase_));o.Insert(L"pendingAudioSamples",JValue::CreateNumberValue(double(microphone.audio.pending())));o.Insert(L"microphoneRunning",JValue::CreateBooleanValue(microphone.running()));o.Insert(L"targetUsable",JValue::CreateBooleanValue(targetUsable_));o.Insert(L"browserReady",JValue::CreateBooleanValue(browser.ready()));o.Insert(L"startupRegistered",JValue::CreateBooleanValue(startupEnabled()));o.Insert(L"architecture",JValue::CreateStringValue(L"x64"));o.Insert(L"state",JValue::CreateNumberValue(int(session.state)));o.Insert(L"hotkeyRegistered",JValue::CreateBooleanValue(hotkeyReady));o.Insert(L"connected",JValue::CreateBooleanValue(browser.connected));o.Insert(L"firstAudioMs",JValue::CreateNumberValue(microphone.firstMs()));o.Insert(L"recorderStartMs",JValue::CreateNumberValue(recorderMs));o.Insert(L"historyEntries",JValue::CreateNumberValue(double(store.entries.size())));o.Insert(L"captureError",JValue::CreateNumberValue(microphone.error()));o.Insert(L"lastError",JValue::CreateNumberValue(lastError));auto elapsed=[](double end,double start){return end>0&&start>0?std::max(0.0,(end-start)*1000):0.0;};o.Insert(L"stopAcknowledgementMs",JValue::CreateNumberValue(elapsed(stopAcknowledgedAt,stopAt_)));o.Insert(L"providerCompletionMs",JValue::CreateNumberValue(elapsed(textReadyAt,stopAt_)));o.Insert(L"historySaveMs",JValue::CreateNumberValue(elapsed(historySavedAt,textReadyAt)));o.Insert(L"insertionMs",JValue::CreateNumberValue(elapsed(pasteDeliveredAt,historySavedAt)));return std::wstring(o.Stringify());}
+    std::wstring diagnostics() const {Json o;o.Insert(L"version",JValue::CreateStringValue(L"1.4.0-windows-preview"));o.Insert(L"recorderPhase",JValue::CreateNumberValue(phase_));o.Insert(L"pendingAudioSamples",JValue::CreateNumberValue(double(microphone.audio.pending())));o.Insert(L"microphoneRunning",JValue::CreateBooleanValue(microphone.running()));o.Insert(L"targetUsable",JValue::CreateBooleanValue(targetUsable_));o.Insert(L"browserReady",JValue::CreateBooleanValue(browser.ready()));o.Insert(L"startupRegistered",JValue::CreateBooleanValue(startupEnabled()));o.Insert(L"architecture",JValue::CreateStringValue(L"x64"));o.Insert(L"state",JValue::CreateNumberValue(int(session.state)));o.Insert(L"hotkeyRegistered",JValue::CreateBooleanValue(hotkeyReady));o.Insert(L"connected",JValue::CreateBooleanValue(browser.connected));o.Insert(L"firstAudioMs",JValue::CreateNumberValue(microphone.firstMs()));o.Insert(L"recorderStartMs",JValue::CreateNumberValue(recorderMs));o.Insert(L"historyEntries",JValue::CreateNumberValue(double(store.entries.size())));o.Insert(L"captureError",JValue::CreateNumberValue(microphone.error()));o.Insert(L"lastError",JValue::CreateNumberValue(lastError));auto elapsed=[](double end,double start){return end>0&&start>0?std::max(0.0,(end-start)*1000):0.0;};o.Insert(L"stopAcknowledgementMs",JValue::CreateNumberValue(elapsed(stopAcknowledgedAt,stopAt_)));o.Insert(L"providerCompletionMs",JValue::CreateNumberValue(elapsed(textReadyAt,stopAt_)));o.Insert(L"historySaveMs",JValue::CreateNumberValue(elapsed(historySavedAt,textReadyAt)));o.Insert(L"insertionMs",JValue::CreateNumberValue(elapsed(pasteDeliveredAt,historySavedAt)));return std::wstring(o.Stringify());}
 };
 }

@@ -32,6 +32,23 @@ import Testing
     func cancel() async { cancels += 1; owns = false }
 }
 
+@MainActor private final class DeliveryProbe: BrowserTextDelivery {
+    var copies: [String] = [], previews: [String] = [], deliveries: [String] = []
+    var field = "", usable = true, copyFails = false
+    func captureTarget() {}
+    func reset() {}
+    func preview(_ text: String) async throws -> Bool {
+        guard usable else { throw FlowError.targetChanged }
+        previews.append(text); field = text; return true
+    }
+    func insert(_ text: String, preserveClipboard: Bool) async throws -> InsertionOutcome {
+        guard usable else { throw FlowError.targetChanged }
+        field = text; deliveries.append(text); return .confirmed
+    }
+    func copyTranscript(_ text: String) throws {
+        if copyFails { throw FlowError.clipboard }; copies.append(text)
+    }
+}
 struct BrowserDictationTests {
     @MainActor private func wait(_ expected: SessionState, _ session: BrowserDictationSession) async {
         for _ in 0..<200 {
@@ -174,6 +191,37 @@ struct BrowserDictationTests {
         browser.transcript = "Next attempt"
         session.toggle(); await wait(.recording, session); session.finish(); await wait(.success, session)
         #expect(insertion.inserted == ["Next attempt"])
+    }
+
+    @Test @MainActor func noInputCopiesFinalAndReportsCopied() async {
+        let browser = FakeBrowser(), delivery = DeliveryProbe(); delivery.usable = false
+        let session = BrowserDictationSession(browser: browser, insertion: delivery)
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.copied, session)
+        #expect(delivery.copies == [browser.transcript] && delivery.deliveries.isEmpty)
+        #expect(session.message == "Copied" && !session.state.busy)
+    }
+    @Test @MainActor func liveUpdatesAreReplacedAndFinalDeliveredOnce() async {
+        let browser = FakeBrowser(), delivery = DeliveryProbe()
+        let session = BrowserDictationSession(browser: browser, insertion: delivery)
+        session.toggle(); await wait(.recording, session)
+        await session.receiveLive("hello"); await session.receiveLive("hello world")
+        #expect(delivery.field == "hello world")
+        session.finish(); await wait(.success, session)
+        #expect(delivery.deliveries == [browser.transcript] && delivery.copies.isEmpty)
+    }
+    @Test @MainActor func focusChangeDuringLiveCopiesFinalWithoutAnotherWrite() async {
+        let browser = FakeBrowser(), delivery = DeliveryProbe()
+        let session = BrowserDictationSession(browser: browser, insertion: delivery)
+        session.toggle(); await wait(.recording, session); await session.receiveLive("partial")
+        delivery.usable = false; await session.receiveLive("new partial")
+        session.finish(); await wait(.copied, session)
+        #expect(delivery.field == "partial" && delivery.copies == [browser.transcript] && delivery.deliveries.isEmpty)
+    }
+    @Test @MainActor func failedClipboardWriteNeverReportsCopied() async {
+        let browser = FakeBrowser(), delivery = DeliveryProbe(); delivery.usable = false; delivery.copyFails = true
+        let session = BrowserDictationSession(browser: browser, insertion: delivery)
+        session.toggle(); await wait(.recording, session); session.finish(); await wait(.error, session)
+        #expect(delivery.copies.isEmpty && session.text == browser.transcript)
     }
 
 }

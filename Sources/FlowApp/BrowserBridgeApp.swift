@@ -57,6 +57,7 @@ import ServiceManagement
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
                 guard let self else { return }
+                if session.state == .recording, let live = await browser.liveTranscript() { await session.receiveLive(live) }
                 if session.state == .recording, await browser.finishedInPage(), session.state == .recording { session.finish() }
             }
         }
@@ -149,7 +150,7 @@ private struct UpdateNotice: View {
             guard let self else { return }
             model.writeIntegrationReport()
             hudDismissal?.cancel()
-            if state == .error {
+            if state == .error || state == .copied {
                 panel.orderFrontRegardless()
                 let origin = panel.frame.origin
                 let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -159,11 +160,13 @@ private struct UpdateNotice: View {
                         guard !Task.isCancelled else { return }
                         let time = Double(frame) / 60
                         let shift = sin(time * 55) * 7 * exp(-time * 5)
-                        if !reduceMotion { panel.setFrameOrigin(NSPoint(x: origin.x + shift, y: origin.y)) }
+                        if !reduceMotion && state == .error { panel.setFrameOrigin(NSPoint(x: origin.x + shift, y: origin.y)) }
                         do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                     }
                     guard !Task.isCancelled else { return }
                     panel.setFrameOrigin(origin)
+                    if state == .copied { do { try await Task.sleep(for: .seconds(1)) } catch { return } }
+                    guard !Task.isCancelled else { return }
                     panel.orderOut(nil)
                 }
             } else if state.busy {

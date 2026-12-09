@@ -322,6 +322,9 @@ struct FlowGptRecordingStrip: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var body: some View {
         HStack(spacing: 10) {
+            if state == .copied {
+                Label("Copied", systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .medium))
+            } else {
             if state == .recording {
                 Button(action: finish) { Image(systemName: "mic.fill").font(.system(size: 14)).frame(width: 24, height: 26).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("Finish dictation")
@@ -340,6 +343,7 @@ struct FlowGptRecordingStrip: View {
             }.frame(width: 34, height: 28)
                 .animation(reduceMotion ? nil : .linear(duration: 0.08), value: audioLevel)
                 .accessibilityHidden(true)
+            }
         }
         .foregroundStyle(.white).frame(width: 104, height: 32)
         .modifier(FlowGptGlass(reduceTransparency: reduceTransparency))

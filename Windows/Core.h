@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace flow {
-enum class State { idle, starting, recording, transcribing, inserting, finished, attempted, error, cancelled };
+enum class State { idle, starting, recording, transcribing, inserting, finished, attempted, error, cancelled, copied };
 inline bool busy(State s) { return s == State::starting || s == State::recording || s == State::transcribing || s == State::inserting; }
 // A background composer can keep its Dictate button visible behind the recorder.
 inline bool recorderEnded(bool ready,bool recording,bool transcribing){return !recording&&(ready||transcribing);}

@@ -52,3 +52,10 @@ On Windows the notification icon is restored after Explorer restarts or icon reg
 
 ## Capsule recovery (1.3.5)
 The waveform has a larger height range and more response at low input levels. Empty output or a failed operation shows a short damped jiggle, then dismisses the capsule. Reduce Motion disables the jiggle. Browser calls have a five-second limit; transcription has a thirty-second overall limit, with bounded cleanup. Click the loader or press the shortcut again to cancel processing. A stalled browser promise cannot hold the session busy indefinitely; History and settings remain available and a new dictation can start after cleanup. No words or formatting are added to ChatGPT output.
+
+## Live delivery and clipboard fallback (1.4.0)
+ChatGPT text exposed during recording is mirrored as revisions, without formatting changes. Live replacement requires a readable editable value and a safely replaceable selection. Only the captured selection is owned; edits or focus changes stop further writing. Finalization replaces the last partial instead of appending a duplicate. If the destination cannot safely accept text, the complete transcript is copied and the capsule briefly shows Copied. The original remains in History.
+
+This is capability-based support, not a promise that protected or inaccessible controls work. Windows live updates require UI Automation Value and Text patterns; unsupported live targets use final paste, then clipboard fallback if needed. Mac live updates require writable selected-text/range attributes. Website live text must be exposed by the ChatGPT account; no separate speech model invents partial text. Live Codex acceptance remains unverified because computer-control access to Codex is blocked.
+
+Windows Settings now has one ChatGPT action, microphone selection and permission help, shortcut, launch toggle and appearance. Duplicate reconnect/startup-settings actions and long notes are removed.

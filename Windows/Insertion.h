@@ -7,6 +7,15 @@
 #include <ole2.h>
 
 namespace flow {
+inline bool copyTranscript(HWND owner,const std::wstring& text){
+    HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,(text.size()+1)*sizeof(wchar_t));if(!memory)return false;
+    void* bytes=GlobalLock(memory);if(!bytes){GlobalFree(memory);return false;}
+    memcpy(bytes,text.c_str(),(text.size()+1)*sizeof(wchar_t));GlobalUnlock(memory);
+    if(!OpenClipboard(owner)){GlobalFree(memory);return false;}
+    bool ok=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,memory)!=nullptr;
+    CloseClipboard();if(!ok)GlobalFree(memory);return ok;
+}
+
 class ClipboardLease {
     static void release(UINT id,HANDLE handle) noexcept {
         if(!handle)return;
@@ -107,7 +116,10 @@ private:
     std::vector<int> id_;
     std::unique_ptr<ClipboardLease> lease_;
     bool sent_=false;
-    std::future<bool> captureFuture_,pasteFuture_;
+    std::future<bool> captureFuture_,pasteFuture_,previewFuture_;
+    std::atomic<bool> liveActive_{false},liveFailed_{false};
+    std::wstring livePrefix_,liveSuffix_,liveText_;
+    std::optional<std::wstring> captureValue_;
     PatternQuery query_;
     std::atomic<uint64_t> generation_{0};
     std::thread thread_;
@@ -159,11 +171,14 @@ private:
         }return{};
     }
     bool captureImpl(HWND target,uint64_t generation){
-        sent_=false;id_.clear();rawId_.clear();window_=target;GetWindowThreadProcessId(window_,&pid_);nativeFocus_=nativeFocus();
+        sent_=false;liveActive_=false;liveFailed_=false;livePrefix_.clear();liveSuffix_.clear();liveText_.clear();id_.clear();rawId_.clear();window_=target;GetWindowThreadProcessId(window_,&pid_);nativeFocus_=nativeFocus();
         if(!focusSubscribed_||!nativeFocus_||!window_||GetForegroundWindow()!=window_||pid_==GetCurrentProcessId())return false;
         auto epoch=focusEpoch_->load();ComPtr<IUIAutomationElement> raw;auto e=editor(&raw);auto id=runtimeId(e.Get());auto rawId=runtimeId(raw.Get());
         if(generation!=generation_||GetForegroundWindow()!=window_||nativeFocus()!=nativeFocus_||focusEpoch_->load()!=epoch||id.empty()||rawId.empty())return false;
-        id_=std::move(id);rawId_=std::move(rawId);return true;
+        id_=std::move(id);rawId_=std::move(rawId);captureValue_.reset();
+        ComPtr<IUIAutomationValuePattern> baseline;
+        if(SUCCEEDED(query_(e.Get(),UIA_ValuePatternId,__uuidof(IUIAutomationValuePattern),reinterpret_cast<void**>(baseline.GetAddressOf())))&&baseline){BSTR initial{};if(SUCCEEDED(baseline->get_CurrentValue(&initial))){captureValue_=initial?initial:L"";SysFreeString(initial);}}
+        return true;
     }
     bool validImpl(){
         if(!automation_||!focusSubscribed_||GetForegroundWindow()!=window_||nativeFocus()!=nativeFocus_)return false;DWORD pid{};GetWindowThreadProcessId(window_,&pid);if(pid!=pid_)return false;
@@ -172,8 +187,46 @@ private:
         bool same=sameTarget(reinterpret_cast<uintptr_t>(window_),reinterpret_cast<uintptr_t>(GetForegroundWindow()),id_,currentId)&&!rawId_.empty()&&rawId_==currentRawId&&rawId_==finalRawId&&nativeFocus()==nativeFocus_&&focusEpoch_->load()==epoch;
         if(same)validatedFocusEpoch_=epoch;return same;
     }
+    static std::optional<std::wstring> rangeText(IUIAutomationTextRange* range){
+        if(!range)return{};BSTR text{};if(FAILED(range->GetText(-1,&text)))return{};
+        std::wstring result=text?text:L"";SysFreeString(text);return result;
+    }
+    bool previewImpl(const std::wstring& next,uint64_t generation){
+        auto fail=[&]{if(liveActive_)liveFailed_=true;return false;};
+        if(generation!=generation_||liveFailed_||!validImpl())return fail();
+        auto e=editor();ComPtr<IUIAutomationValuePattern> value;ComPtr<IUIAutomationTextPattern> pattern;
+        if(!e||FAILED(query_(e.Get(),UIA_ValuePatternId,__uuidof(IUIAutomationValuePattern),reinterpret_cast<void**>(value.GetAddressOf())))||!value||
+           FAILED(query_(e.Get(),UIA_TextPatternId,__uuidof(IUIAutomationTextPattern),reinterpret_cast<void**>(pattern.GetAddressOf())))||!pattern)return fail();
+        BSTR raw{};if(FAILED(value->get_CurrentValue(&raw)))return fail();std::wstring current=raw?raw:L"";SysFreeString(raw);
+        ComPtr<IUIAutomationTextRange> doc,selection,prefix,suffix;ComPtr<IUIAutomationTextRangeArray> selected;
+        int count{};if(FAILED(pattern->get_DocumentRange(&doc))||FAILED(pattern->GetSelection(&selected))||!selected||FAILED(selected->get_Length(&count))||count!=1||FAILED(selected->GetElement(0,&selection)))return fail();
+        if(FAILED(doc->Clone(&prefix))||FAILED(doc->Clone(&suffix))||FAILED(prefix->MoveEndpointByRange(TextPatternRangeEndpoint_End,selection.Get(),TextPatternRangeEndpoint_Start))||FAILED(suffix->MoveEndpointByRange(TextPatternRangeEndpoint_Start,selection.Get(),TextPatternRangeEndpoint_End)))return fail();
+        auto before=rangeText(prefix.Get()),after=rangeText(suffix.Get()),middle=rangeText(selection.Get());
+        if(!before||!after||!middle)return fail();
+        if(!liveActive_&&(!captureValue_||*captureValue_!=current)){liveFailed_=true;return false;}
+        if(!liveActive_){livePrefix_=*before;liveSuffix_=*after;liveText_=*middle;}
+        else if(*before!=livePrefix_+liveText_||!middle->empty())return fail();
+        if(current!=livePrefix_+liveText_+liveSuffix_)return fail();
+        if(next==liveText_)return true;
+        const auto expected=livePrefix_+next+liveSuffix_;
+        if(generation!=generation_||!validImpl())return fail();
+        liveActive_=true;
+        if(FAILED(value->SetValue(expected.c_str())))return fail();
+        raw=nullptr;if(FAILED(value->get_CurrentValue(&raw)))return fail();std::wstring actual=raw?raw:L"";SysFreeString(raw);
+        if(actual!=expected)return fail();
+        liveText_=next;
+        // Select only the provider-confirmed prefix to restore the caret after our text.
+        if(FAILED(pattern->get_DocumentRange(&doc)))return fail();
+        ComPtr<IUIAutomationTextRange> caret;
+        auto owned=livePrefix_+liveText_;BSTR search=SysAllocStringLen(owned.data(),UINT(owned.size()));
+        HRESULT found=doc->FindText(search,FALSE,FALSE,&caret);SysFreeString(search);
+        if(FAILED(found)||!caret||FAILED(caret->MoveEndpointByRange(TextPatternRangeEndpoint_Start,caret.Get(),TextPatternRangeEndpoint_End))||FAILED(caret->Select()))return fail();
+        return true;
+    }
     bool pasteImpl(HWND owner,const std::wstring& text,uint64_t generation){
-        if(generation!=generation_||sent_||!validText(text)||!validImpl())return false;
+        if(generation!=generation_||sent_||!validText(text)||liveFailed_)return false;
+        if(liveActive_){bool ok=previewImpl(text,generation);if(ok)sent_=true;return ok;}
+        if(!validImpl())return false;
         if(GetAsyncKeyState(VK_CONTROL)&0x8000||GetAsyncKeyState(VK_MENU)&0x8000||GetAsyncKeyState(VK_SHIFT)&0x8000)return false;
         if(lease_)lease_->restore(leaseOwner_);lease_=std::make_unique<ClipboardLease>();leaseOwner_=owner;
         if(!lease_->write(owner,text)){lease_.reset();return false;}
@@ -209,11 +262,15 @@ public:
     void beginCapture(){auto version=++generation_;HWND target=GetForegroundWindow();captureFuture_=submit([this,target,version]{return captureImpl(target,version);});}
     std::optional<bool> captured(){return poll(captureFuture_);}
     void beginPaste(HWND owner,std::wstring text){auto version=generation_.load();pasteFuture_=submit([this,owner,text=std::move(text),version]{return pasteImpl(owner,text,version);});}
+    void beginPreview(std::wstring text){auto version=generation_.load();previewFuture_=submit([this,text=std::move(text),version]{return previewImpl(text,version);});}
+    std::optional<bool> previewed(){return poll(previewFuture_);}
+    bool liveFailed()const{return liveFailed_;}
     std::optional<bool> pasted(){return poll(pasteFuture_);}
     void restoreLater(HWND owner){(void)submit([this,owner]{if(lease_)lease_->restore(owner);lease_.reset();return true;});}
     void cancel(HWND owner){++generation_;restoreLater(owner);}
     // Synchronous adapters are only used by disposable native regression probes.
     bool capture(){auto version=++generation_;HWND target=GetForegroundWindow();return submit([this,target,version]{return captureImpl(target,version);}).get();}
+    bool previewForCheck(const std::wstring& text){auto version=generation_.load();return submit([this,text,version]{return previewImpl(text,version);}).get();}
     bool valid(){return submit([this]{return validImpl();}).get();}
     bool paste(HWND owner,const std::wstring& text){auto version=generation_.load();return submit([this,owner,text,version]{return pasteImpl(owner,text,version);}).get();}
     void restore(HWND owner){submit([this,owner]{if(lease_)lease_->restore(owner);lease_.reset();return true;}).get();}

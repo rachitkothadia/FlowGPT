@@ -76,7 +76,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     }
 }
 public enum SessionState: String, Sendable {
-    case idle, tip, starting, recording, transcribing, generating, inserting, success, attempted, error, cancelled
+    case copied, idle, tip, starting, recording, transcribing, generating, inserting, success, attempted, error, cancelled
     public var busy: Bool { [.starting, .recording, .transcribing, .generating, .inserting].contains(self) }
 }
 public enum InsertionOutcome: Sendable { case confirmed, attempted }
