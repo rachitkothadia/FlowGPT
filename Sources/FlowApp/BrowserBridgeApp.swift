@@ -71,7 +71,7 @@ import ServiceManagement
     func toggle(localPreview: Bool? = nil) {
         guard !isDesignPreview else { return }
         guard historyReady else { notice = "Wait for local history to load, or resolve its storage error."; return }
-        let inside = localPreview ?? (NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier)
+        let inside = localPreview ?? false
         session.toggle(localPreview: inside)
     }
     func stopPolling() { statePolling?.cancel(); statePolling = nil; updater.stopAutomaticChecks(); browser.shutdown() }

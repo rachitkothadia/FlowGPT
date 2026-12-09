@@ -123,7 +123,6 @@ public:
         if(session.state==State::starting||session.state==State::recording){finish();return;}
         if(!historyReady_){message=L"Resolve local history storage before recording";notify();return;}
         if(busy(session.state)){cancel();return;}
-        DWORD pid{};GetWindowThreadProcessId(GetForegroundWindow(),&pid);preview=preview||pid==GetCurrentProcessId();
         session.begin(preview);previewPending_=previewUnavailable_=false;lastPreview_.clear();result.clear();draftNotice.clear();stable_.clear();phase_=0;frozen_=stopSent_=false;queryPending_=feedPending_=commandPending_=false;targetUsable_=false;probeFailures_=0;pasteAt_=0;drainedAt_=0;emptyReadyAt_=0;startAt_=now();recorderMs=0;
         finalizer_.reset();
         message=L"Starting microphone…";
