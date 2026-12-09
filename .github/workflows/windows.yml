@@ -75,10 +75,17 @@ jobs:
           Get-Content Windows/out/x64/Release/ui-smoke.json
           if (-not $report.passed) { throw 'WinUI lifecycle fixture failed' }
           if (-not $nativePassed) { throw 'Native fixtures failed; UI lifecycle was checked separately' }
-          $settings = Start-Process $app -ArgumentList '--design-preview --settings-preview' -PassThru
+          Remove-Item Windows/out/x64/Release/ui-stage.txt -ErrorAction SilentlyContinue
+          $settings = Start-Process $app -ArgumentList '--ui-smoke --settings-preview' -PassThru
           try {
-            Start-Sleep -Seconds 3
-            $settingsWindow = [FlowCapture]::FindWindow($null,'FlowGPT')
+            $settingsDeadline = [DateTime]::UtcNow.AddSeconds(20)
+            do {
+              Start-Sleep -Milliseconds 100
+              $settings.Refresh()
+              $settingsWindow = [FlowCapture]::FindWindow($null,'FlowGPT')
+              $activated = (Get-Content Windows/out/x64/Release/ui-stage.txt -ErrorAction SilentlyContinue) -eq 'Window activated'
+            } while (($settingsWindow -eq 0 -or -not $activated) -and -not $settings.HasExited -and [DateTime]::UtcNow -lt $settingsDeadline)
+            if ($activated) { Start-Sleep -Milliseconds 500 }
             $settingsRect = New-Object FlowCapture+Rect
             if ($settingsWindow -eq 0 -or -not [FlowCapture]::GetWindowRect($settingsWindow,[ref]$settingsRect)) { throw 'Settings preview unavailable' }
             $bitmap = New-Object System.Drawing.Bitmap ($settingsRect.Right-$settingsRect.Left),($settingsRect.Bottom-$settingsRect.Top)
