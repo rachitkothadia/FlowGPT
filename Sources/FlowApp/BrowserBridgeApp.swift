@@ -124,7 +124,7 @@ private struct UpdateNotice: View {
     }
 }
 
-@MainActor final class BrowserBridgeDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class BrowserBridgeDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: BrowserBridgeModel!
     private var settings: NSWindow!
     private var panel: NSPanel!
@@ -134,11 +134,11 @@ private struct UpdateNotice: View {
     private var statusRecovery: Timer?
     private var activationObserver: NSObjectProtocol?
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         let checkingWindows = CommandLine.arguments.contains("--bridge-window-check")
         model = BrowserBridgeModel(enableShortcut: !checkingWindows && !CommandLine.arguments.contains("--bridge-no-shortcut"), designPreview: checkingWindows)
         settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 640), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        settings.title = "FlowGpt"; settings.isReleasedWhenClosed = false
+        settings.title = "FlowGpt"; settings.isReleasedWhenClosed = false; settings.delegate = self
         settings.contentView = NSHostingView(rootView: BrowserBridgeView(model: model)); settings.center()
         settings.minSize = NSSize(width: 760, height: 580)
         settings.toolbarStyle = .unified
@@ -237,12 +237,16 @@ private struct UpdateNotice: View {
         notice.orderFrontRegardless()
     }
     private func checkWindowLifecycle() {
-        settings.close()
+        settings.performClose(nil)
         var checks: [String: Bool] = ["closedSettingsRemainResident": !settings.isVisible,
-            "dockFallbackAvailable": NSApp.activationPolicy() == .regular,
+            "dockHiddenAfterClose": NSApp.activationPolicy() == .accessory,
             "menuBarRegistered": status.isVisible && status.button != nil,
             "menuBarIconOrLabel": status.button?.image != nil || status.button?.title == "FG",
             "nonactivatingStrip": !panel.canBecomeKey && !panel.canBecomeMain]
+        showSettings()
+        checks["settingsReopenFromMenu"] = settings.isVisible && NSApp.activationPolicy() == .regular
+        settings.performClose(nil)
+        checks["dockHiddenAfterReclose"] = !settings.isVisible && NSApp.activationPolicy() == .accessory
         model.session.onState?(.starting)
         checks["stripVisibleDuringStartup"] = panel.isVisible
         checks["compactStrip"] = panel.frame.size == NSSize(width: 116, height: 44)
@@ -256,7 +260,16 @@ private struct UpdateNotice: View {
         if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: URL(fileURLWithPath: "/tmp/flowgpt-window-check.json"), options: .atomic) }
         NSApp.terminate(nil)
     }
-    @objc private func showSettings() { settings.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === settings else { return true }
+        sender.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+        return false
+    }
+    @objc private func showSettings() {
+        NSApp.setActivationPolicy(.regular)
+        settings.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
     @objc private func toggle() { model.toggle() }
     @objc private func connect() { model.browser.show() }
     @objc private func quit() { NSApp.terminate(nil) }
