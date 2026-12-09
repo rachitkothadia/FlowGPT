@@ -221,7 +221,8 @@ private:
         const auto expected=livePrefix_+next+liveSuffix_;
         if(generation!=generation_||!validImpl())return fail();
         liveActive_=true;
-        if(FAILED(value->SetValue(expected.c_str())))return fail();
+        BSTR replacement=SysAllocStringLen(expected.data(),UINT(expected.size()));if(!replacement)return fail();
+        HRESULT written=value->SetValue(replacement);SysFreeString(replacement);if(FAILED(written))return fail();
         raw=nullptr;if(FAILED(value->get_CurrentValue(&raw)))return fail();std::wstring actual=raw?raw:L"";SysFreeString(raw);
         if(actual!=expected)return fail();
         liveText_=next;
