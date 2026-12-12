@@ -8,10 +8,12 @@ case "$flavor" in
       test -f /etc/apt/sources.list.d/official-package-repositories.list || grep -Rqs packages.linuxmint.com /etc/apt
     fi
     apt-get update -qq
-    apt-get install -y -qq dbus-x11 xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libnotify4 xdg-utils passwd
+    audio_package=libasound2
+    if [[ "$flavor" == mint ]]; then audio_package=libasound2t64; fi
+    apt-get install -y -qq dbus-x11 xvfb xauth libgtk-3-0 libnss3 "$audio_package" libgbm1 libnotify4 xdg-utils passwd
     if [[ "$flavor" == mint ]]; then
       apt-cache show mintsystem | sed -n '1,6p'
-      apt-cache show mintsystem | grep -q "^Package: mintsystem$"
+      apt-cache show mintsystem | grep "^Package: mintsystem$" >/dev/null
     fi
     apt-get install -y /packages/*.deb
     executable="$(command -v flowgpt)"
