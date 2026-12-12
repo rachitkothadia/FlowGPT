@@ -122,10 +122,19 @@ import FlowCore
         let raw: AXUIElement
         let editor: AXUIElement
     }
+    private func rawFocus(_ app: AXUIElement, processID: pid_t) -> AXUIElement? {
+        if let element = ax(attribute(app, kAXFocusedUIElementAttribute)) { return element }
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.15)
+        guard let element = ax(attribute(system, kAXFocusedUIElementAttribute)) else { return nil }
+        var actualPID: pid_t = 0
+        guard AXUIElementGetPid(element, &actualPID) == .success, actualPID == processID else { return nil }
+        return element
+    }
     private func focused(_ pid: pid_t) -> FocusedTarget? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
-        guard let raw = ax(attribute(app, kAXFocusedUIElementAttribute)) else { return nil }
+        guard let raw = rawFocus(app, processID: pid) else { return nil }
         // Never climb out of a secure or read-only focused field into a parent editor.
         if attribute(raw, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
             || [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(attribute(raw, kAXRoleAttribute) as? String ?? "") { return FocusedTarget(raw: raw, editor: raw) }
@@ -257,7 +266,7 @@ import FlowCore
             guard let focusedWindow = ax(attribute(app, kAXFocusedWindowAttribute)) else { return false }
             return CFEqual(window, focusedWindow)
         }, sameFocusedElement: {
-            guard let focusedElement = ax(attribute(app, kAXFocusedUIElementAttribute)) else { return false }
+            guard let focusedElement = rawFocus(app, processID: pid) else { return false }
             return CFEqual(target.rawFocus, focusedElement)
         }, sameForegroundProcess: {
             NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
@@ -275,17 +284,26 @@ import FlowCore
     func copyTranscript(_ text: String) throws { _ = try NativeClipboard().write(text) }
     func preview(_ text: String) async throws -> Bool {
         guard !text.isEmpty else { return false }
-        let target = try validateTarget(), current = target.element
+        let target: ValidatedTarget
+        do { target = try validateTarget() }
+        catch {
+            // No preview was written. The final pass can revalidate the original target.
+            if liveRegion == nil { return false }
+            throw error
+        }
+        let current = target.element
+        if liveRegion == nil, target.ancestors.contains(where: {
+            attribute($0, kAXRoleAttribute) as? String == "AXWebArea"
+        }) { return false }
         guard writable(current, kAXSelectedTextAttribute), writable(current, kAXSelectedTextRangeAttribute),
               let value = attribute(current, kAXValueAttribute) as? String,
               let rangeValue = attribute(current, kAXSelectedTextRangeAttribute), CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return false }
         var range = CFRange()
         guard AXValueGetValue(unsafeDowncast(rangeValue, to: AXValue.self), .cfRange, &range) else { return false }
         let continuing = liveRegion != nil
-        if liveRegion == nil { liveRegion = capturedRegion }
         guard let capturedRegion else { return false }
+        var region = liveRegion ?? capturedRegion
         if !continuing && (range.location != capturedRegion.range.location || range.length != capturedRegion.range.length) { throw FlowError.targetChanged }
-        guard var region = liveRegion else { return false }
         let prior = region.range
         if region.text == text { return true }
         if value != region.value { throw FlowError.targetChanged }
