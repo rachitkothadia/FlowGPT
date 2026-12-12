@@ -1,7 +1,8 @@
+#define FlowVersion GetFileVersionString(AddBackslash(SourcePath) + "..\out\x64\Release\FlowGPT.exe")
 [Setup]
 AppId={{C0DD7357-60AA-4124-B232-912E1B8F94B4}
 AppName=FlowGPT
-AppVersion=1.4.0
+AppVersion={#FlowVersion}
 AppPublisher=Rachit Kothadia
 AppPublisherURL=https://github.com/rachitkothadia/FlowGPT
 DefaultDirName={localappdata}\Programs\FlowGPT
@@ -11,7 +12,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir=..\..\release\windows
-OutputBaseFilename=FlowGPT-1.4.0-Windows-x64-Setup
+OutputBaseFilename=FlowGPT-{#FlowVersion}-Windows-x64-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

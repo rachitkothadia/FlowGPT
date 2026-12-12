@@ -13,6 +13,7 @@ private enum FlowGptPage: String, CaseIterable, Identifiable {
 struct BrowserBridgeView: View {
     @Bindable var model: BrowserBridgeModel
     @State private var selection: FlowGptPage? = .overview
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let accent = Color(red: 0.18, green: 0.49, blue: 0.36)
 
     var body: some View {
@@ -27,7 +28,7 @@ struct BrowserBridgeView: View {
                     NavigationLink(value: page) { Label(page.rawValue, systemImage: page.symbol).padding(.vertical, 4) }
                 }.listStyle(.sidebar)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(model.isDesignPreview ? "Design preview" : "FlowGpt " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"))
+                    Text(model.isDesignPreview ? "Design preview" : version.map { "FlowGpt \($0)" } ?? "Development build")
                     Text(connected ? "ChatGPT connected" : "Connection needed").foregroundStyle(.tertiary)
                 }.font(.caption).foregroundStyle(.secondary).padding(20)
             }.navigationSplitViewColumnWidth(min: 190, ideal: 206, max: 230)
@@ -130,7 +131,7 @@ struct BrowserBridgeView: View {
                         VStack(alignment: .leading, spacing: 9) {
                             Text("ChatGPT").font(.headline)
                             FlowGptStatusBadge(title: connected ? "Connected" : "Not connected", active: connected)
-                            Text("Your saved connection is reused when you reopen FlowGpt.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(model.isDesignPreview ? "Your sign-in is saved on this Mac." : model.browser.connectionMessage).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             HStack {
                                 Button(connected ? "Manage connection" : "Continue with ChatGPT") { if !model.isDesignPreview { model.browser.show() } }
                                     .buttonStyle(.borderedProminent).disabled(model.session.state.busy)
@@ -180,7 +181,7 @@ struct BrowserBridgeView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("FlowGpt").font(.system(size: 27, weight: .semibold))
-                    Text("Version " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0")).foregroundStyle(.secondary)
+                    Text(version.map { "Version \($0)" } ?? "Development build").foregroundStyle(.secondary)
                 }
                 FlowGptCard {
                     VStack(alignment: .leading, spacing: 12) {
@@ -193,12 +194,12 @@ struct BrowserBridgeView: View {
                             }
                             if model.updater.busy { ProgressView().controlSize(.small) }
                         }
-                        Text("The installer’s checksum is verified before it opens. Updates keep your local history and saved connection.").font(.caption).foregroundStyle(.secondary)
+                        Text("The installer’s checksum is verified before it opens. Updates preserve local history.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Your words stay your words.").font(.headline)
-                    Text("FlowGpt preserves repetition, tone, and scripts. Currency expressions are normalized only when the amount and currency are identifiable. Related item phrases get circle bullets, procedural actions get numbers, and explicit currency amounts get symbols or currency codes. Only clear hesitation sounds are removed. The original returned transcript is always available in History.").foregroundStyle(.secondary)
+                    Text("FlowGpt uses the text ChatGPT returns. You can copy the transcript from History.").foregroundStyle(.secondary)
                     Text("ChatGPT transcribes audio through a saved website session, which may expire. FlowGpt keeps the latest 100 transcripts on this Mac. It never sends a chat message. Multi-hour recordings are not supported.").foregroundStyle(.secondary)
                     Link("GitHub Releases", destination: URL(string: "https://github.com/rachitkothadia/FlowGPT/releases")!)
                 }.font(.callout).fixedSize(horizontal: false, vertical: true)
