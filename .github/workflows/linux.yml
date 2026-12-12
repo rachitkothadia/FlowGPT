@@ -1,0 +1,81 @@
+name: Linux app and installers
+on:
+  push:
+    branches: [main, 'codex/linux-*']
+    paths: ['Linux/**', 'Windows/Bridge/**', '.github/workflows/linux.yml']
+  pull_request:
+    paths: ['Linux/**', 'Windows/Bridge/**', '.github/workflows/linux.yml']
+  workflow_dispatch:
+concurrency:
+  group: linux-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Linux runtime and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox weston dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libsecret-1-0 libnotify4 xdg-utils rpm squashfs-tools libatspi2.0-dev at-spi2-core python3-gi gir1.2-gtk-3.0 xdotool x11-utils
+      - name: Build installers
+        working-directory: Linux
+        run: |
+          npm ci
+          npm test
+          npm run package:linux
+      - name: Execute installers and verify removal
+        run: bash Linux/tests/packages.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FlowGPT-Linux-${{ matrix.arch }}
+          path: |
+            Linux/dist/*.AppImage
+            Linux/dist/*.deb
+            Linux/dist/*.rpm
+            Linux/dist/*.json
+            Linux/dist/SHA256SUMS.txt
+  distributions:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            image: debian:12
+          - distro: fedora
+            image: fedora:43
+          - distro: mint
+            image: linuxmintd/mint22.3-amd64@sha256:304bbf7ec2a61252962c5210467d231a141661490e8962f52fd4df7688370369
+          - distro: arch
+            image: archlinux:base
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: FlowGPT-Linux-x64
+          path: linux-packages
+      - name: Install, run and remove on the distro
+        env:
+          DISTRO: ${{ matrix.distro }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          chmod +x linux-packages/*.AppImage
+          docker run --rm --privileged \
+            -v "$PWD/linux-packages:/packages:ro" \
+            -v "$PWD/Linux/tests/distributions.sh:/verify.sh:ro" \
+            "$IMAGE" bash /verify.sh "$DISTRO"

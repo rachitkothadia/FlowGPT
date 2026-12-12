@@ -1,0 +1,34 @@
+{
+  "name": "flowgpt",
+  "version": "1.4.7",
+  "description": "Desktop dictation through your ChatGPT connection",
+  "author": "FlowGPT contributors <rachitkothadia@users.noreply.github.com>",
+  "homepage": "https://github.com/rachitkothadia/FlowGPT",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare:assets": "node prepare.cjs",
+    "start": "npm run prepare:assets && electron .",
+    "test": "npm run prepare:assets && node --test tests/*.test.cjs",
+    "build:helper": "cc -O2 -Wall -Wextra -Werror native/insert.c -o generated/insert $(pkg-config --cflags --libs atspi-2 gobject-2.0)",
+    "package:linux": "npm run prepare:assets && npm run build:helper && electron-builder --linux AppImage deb rpm --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "in.vardaan.flowgpt",
+    "productName": "FlowGPT",
+    "executableName": "flowgpt",
+    "artifactName": "${productName}-${version}-Linux-${arch}.${ext}",
+    "files": ["*.cjs", "*.html", "*.css", "ui.js", "generated/**", "!prepare.cjs"],
+    "asarUnpack": ["generated/insert"],
+    "linux": {
+      "category": "Utility",
+      "icon": "generated/icon.png",
+      "maintainer": "FlowGPT contributors <rachitkothadia@users.noreply.github.com>"
+    }
+  }
+}

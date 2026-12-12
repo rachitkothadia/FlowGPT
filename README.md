@@ -4,7 +4,7 @@
 
 ### Speak. Keep your flow.
 
-Native dictation for macOS and Windows that brings ChatGPT's Dictate recorder to your focused text field.
+Desktop dictation for macOS, Windows, and Linux using ChatGPT's Dictate recorder. Linux saves and copies the transcript for manual paste.
 
 [![macOS](https://img.shields.io/badge/macOS-14%2B-111111?logo=apple&logoColor=white)](Docs/FLOWGPT_10.md)
 [![Windows](https://img.shields.io/badge/Windows-11_x64_preview-0078D4)](Docs/WINDOWS_SETUP.md)
@@ -38,6 +38,9 @@ Choose your computer below. You need internet access and your own ChatGPT accoun
 5. **Dictate.** Click the text box you want to type into. Press **Ctrl + Alt + Space**, speak, then press the same shortcut again to finish. You can choose **Ctrl + Space** in Settings.
 
 *This Windows release is an unsigned preview. If Windows shows a security warning, see the help below.*
+
+### Linux
+Use a DEB on Ubuntu, Linux Mint, or Debian, an RPM on Fedora, or an AppImage on Arch and other glibc desktops. See the [Linux installation and compatibility guide](Docs/LINUX.md) for package commands and X11/Wayland limitations.
 
 ### Mac
 
