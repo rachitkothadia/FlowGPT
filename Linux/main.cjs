@@ -68,9 +68,9 @@ function canRequestAudio(contents, details, types) {
     (!types || (types.length > 0 && types.every(type => type === 'audio')));
 }
 
-async function openConnection() {
+async function openConnection(show = true) {
   if (active) return;
-  if (connection && !connection.isDestroyed()) { connection.show(); return; }
+  if (connection && !connection.isDestroyed()) { if (show) connection.show(); return; }
   const partition=session.fromPartition('persist:chatgpt',{cache:false});
   partition.setPermissionRequestHandler((contents, permission, respond, details) => {
     let allowed=false;
@@ -89,7 +89,7 @@ async function openConnection() {
     return new Response(readFileSync(assets('fixture.html')),{headers:{'Content-Type':'text/html; charset=utf-8'}});
   });
 
-  connection=new BrowserWindow({title:'Connect ChatGPT',width:1000,height:720,show:!smoke,
+  connection=new BrowserWindow({title:'Connect ChatGPT',width:1000,height:720,show:show && !smoke,
     icon:assets('icon.png'),webPreferences:{...secure,session:partition,backgroundThrottling:false}});
   const contents=connection.webContents;
   contents.setWindowOpenHandler(({url}) => {
@@ -131,7 +131,7 @@ async function invoke(action, expected='') {
     const result=await Promise.race([
       contents.executeJavaScript(script,true),
       new Promise((_,reject) => {timer=setTimeout(() => {
-        connection?.destroy();
+        if (connection?.webContents === contents) connection.destroy();
         reject(Error('ChatGPT stopped responding. Reopen the connection.'));
       },8000);})
     ]);
@@ -180,7 +180,10 @@ function toggle() {
   active=job;
   publish({phase:'starting',message:'Starting microphone…'});
   job.done=dictate({invoke,stop:() => job.stop,signal:job.abort.signal,
-    update:publish,save,copy:text => clipboard.writeText(text)})
+    update:publish,save,copy:async text => {
+      await clipboard.writeText(text);
+      if (await clipboard.readText() !== text) throw Error('Clipboard write was not delivered.');
+    }})
     .then(result => {
       if (result.draftKept) result.message+=' Clear the ChatGPT draft before the next recording.';
       publish(result); notify(result.message);
@@ -244,7 +247,7 @@ async function start() {
       else if (action==='settings') await updateSettings(value);
       else if (action==='copy') {
         const entry=history.find(item => item.id===value);
-        if (entry) clipboard.writeText(entry.text);
+        if (entry) await clipboard.writeText(entry.text);
       }
       else if (action==='quit') app.quit();
       else if (action==='state') publish();
@@ -257,6 +260,7 @@ async function start() {
   registerShortcut();
   powerMonitor.on('suspend',() => active?.abort.abort());
   await main.loadFile(path.join(__dirname,'index.html'));
+  if (settings.microphone && !smoke) void openConnection(false).catch(failure);
   if (!process.argv.includes('--background') || !tray || !settings.background) showMain();
   if (smoke) await require('./smoke.cjs')({openConnection,invoke,toggle,publish,main,tray,history:() => history,
     settings:async () => { await updateSettings({...settings,microphone:true,background:true}); },

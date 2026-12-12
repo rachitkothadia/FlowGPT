@@ -23,7 +23,7 @@ module.exports=async ({openConnection,invoke,toggle,main,tray,history,settings,c
     void toggle();
     await recording;
     check('historyReceivedTranscript',history()[0]?.text==='नमस्ते English मराठी 🎤');
-    check('copiedTranscript',clipboard.readText()===history()[0]?.text);
+    check('copiedTranscript',await clipboard.readText()===history()[0]?.text);
     const audio=await invoke('fixtureSignal');
     check('recordedAudioDecodes', audio.signal && audio.duration > 0.5 && audio.energy > 0);
     check('matchingDraftCleared',!(await invoke('state')).text);

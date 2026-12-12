@@ -66,7 +66,7 @@ async function dictate({ invoke, stop, signal, update, save, copy }) {
     signal.throwIfAborted();
     await save(state.text);
     let copyError;
-    try { copy(state.text); } catch (error) { copyError = error; }
+    try { await copy(state.text); } catch (error) { copyError = error; }
     completed = true;
     await invoke('endAudio').catch(() => {});
     microphoneStarted = false;
