@@ -31,6 +31,7 @@ helper='/opt/FlowGPT/resources/app.asar.unpacked/generated/insert'
 export FLOWGPT_EDITOR_FIXTURE="$(realpath ../tests/editor.py)" FLOWGPT_INSERT_HELPER="$helper"
 export FLOWGPT_EDITOR_VALUE="$tmp/gtk-value"
 timeout 25s dbus-run-session -- xvfb-run -a bash -ec '
+  export GTK_MODULES=gail:atk-bridge
   openbox >/dev/null 2>&1 &
   compositor=$!
   /usr/bin/python3 "$FLOWGPT_EDITOR_FIXTURE" &
@@ -40,9 +41,9 @@ timeout 25s dbus-run-session -- xvfb-run -a bash -ec '
     token=$("$FLOWGPT_INSERT_HELPER" capture "$$") && break
     sleep .2
   done
-  test "${#token}" -eq 64
+  test "${#token}" -eq 64 || { echo "No focused writable GTK field was found"; exit 1; }
   printf "नमस्ते 🌱" | "$FLOWGPT_INSERT_HELPER" insert "$$" "$token"
-  test "$(cat "$FLOWGPT_EDITOR_VALUE")" = "Before नमस्ते 🌱 after"
+  test "$(cat "$FLOWGPT_EDITOR_VALUE")" = "Before नमस्ते 🌱 after" || { echo "GTK text insertion did not match"; exit 1; }
   if printf "duplicate" | "$FLOWGPT_INSERT_HELPER" insert "$$" "$token"; then exit 1; fi
 '
 
