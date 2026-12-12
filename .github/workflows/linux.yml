@@ -44,3 +44,33 @@ jobs:
             Linux/dist/*.rpm
             Linux/dist/*.json
             Linux/dist/SHA256SUMS.txt
+  distributions:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            image: debian:12
+          - distro: fedora
+            image: fedora:43
+          - distro: arch
+            image: archlinux:base
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: FlowGPT-Linux-x64
+          path: linux-packages
+      - name: Install, run and remove on the distro
+        env:
+          DISTRO: ${{ matrix.distro }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          chmod +x linux-packages/*.AppImage
+          docker run --rm --privileged \
+            -v "$PWD/linux-packages:/packages:ro" \
+            -v "$PWD/Linux/tests/distributions.sh:/verify.sh:ro" \
+            "$IMAGE" bash /verify.sh "$DISTRO"
