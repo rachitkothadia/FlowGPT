@@ -39,7 +39,7 @@ const validSettings = value => value && shortcuts.includes(value.shortcut) &&
 
 let main, connection, tray, active, settings=defaults, history=[], status={phase:'idle',message:'Ready'};
 let shortcutAvailable=false, launchError='', quitting=false, settingPending=false;
-let invokeGeneration=0, connectionLoad;
+let invokeGeneration=0, connectionLoad, fixtureProtocolInstalled=false;
 const secure = { sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true };
 const authHosts = new Set(['chatgpt.com','auth.openai.com','auth0.openai.com','accounts.google.com',
   'login.live.com','login.microsoftonline.com','appleid.apple.com','account.apple.com']);
@@ -89,11 +89,14 @@ async function openConnection(show = true) {
         canRequestAudio(contents,details);
     } catch { return false; }
   });
-  if (smoke && !partition.protocol.isProtocolHandled('https')) await partition.protocol.handle('https', request => {
-    const url=new URL(request.url);
-    if (url.origin !== domain || url.pathname !== '/fixture.html') return new Response('',{status:404});
-    return new Response(readFileSync(assets('fixture.html')),{headers:{'Content-Type':'text/html; charset=utf-8'}});
-  });
+  if (smoke && !fixtureProtocolInstalled) {
+    partition.protocol.handle('https', request => {
+      const url=new URL(request.url);
+      if (url.origin !== domain || url.pathname !== '/fixture.html') return new Response('',{status:404});
+      return new Response(readFileSync(assets('fixture.html')),{headers:{'Content-Type':'text/html; charset=utf-8'}});
+    });
+    fixtureProtocolInstalled=true;
+  }
 
   connection=new BrowserWindow({title:'Connect ChatGPT',width:1000,height:720,show:show && !smoke,
     icon:assets('icon.png'),webPreferences:{...secure,session:partition,backgroundThrottling:false}});

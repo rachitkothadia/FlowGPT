@@ -26,6 +26,26 @@ APPIMAGE_EXTRACT_AND_RUN=1 run_smoke appimage ./*.AppImage
 sudo apt-get install -y ./*.deb
 test -f /usr/share/applications/flowgpt.desktop
 run_smoke deb "$(command -v flowgpt)"
+# Run the installed helper against a real, external GTK text provider.
+helper='/opt/FlowGPT/resources/app.asar.unpacked/generated/insert'
+export FLOWGPT_EDITOR_FIXTURE="$(realpath ../tests/editor.py)" FLOWGPT_INSERT_HELPER="$helper"
+export FLOWGPT_EDITOR_VALUE="$tmp/gtk-value"
+timeout 25s dbus-run-session -- xvfb-run -a bash -ec '
+  openbox >/dev/null 2>&1 &
+  compositor=$!
+  /usr/bin/python3 "$FLOWGPT_EDITOR_FIXTURE" &
+  editor=$!
+  trap "kill $editor $compositor 2>/dev/null || true" EXIT
+  for n in {1..30}; do
+    token=$("$FLOWGPT_INSERT_HELPER" capture "$$") && break
+    sleep .2
+  done
+  test "${#token}" -eq 64
+  printf "नमस्ते 🌱" | "$FLOWGPT_INSERT_HELPER" insert "$$" "$token"
+  test "$(cat "$FLOWGPT_EDITOR_VALUE")" = "Before नमस्ते 🌱 after"
+  if printf "duplicate" | "$FLOWGPT_INSERT_HELPER" insert "$$" "$token"; then exit 1; fi
+'
+
 sudo apt-get purge -y flowgpt
 test ! -e /usr/share/applications/flowgpt.desktop
 test -f "$tmp/deb/data/flowgpt/history.json"
