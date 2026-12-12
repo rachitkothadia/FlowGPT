@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+<title>FlowGPT</title>
+<link rel="stylesheet" href="ui.css">
+<script src="ui.js" defer></script>
+</head>
+<body>
+<main>
+<header><img src="generated/icon.png" alt=""><h1>FlowGPT</h1></header>
+<section aria-label="Dictation">
+<div class="actions">
+<button id="connect">Connect ChatGPT</button>
+<button id="toggle">Start dictation</button>
+<button id="cancel" hidden>Cancel</button>
+</div>
+<p id="status" role="status">Ready</p>
+<p id="preview"></p>
+</section>
+<section aria-labelledby="settings-title">
+<h2 id="settings-title">Settings</h2>
+<label>Global shortcut
+<select id="shortcut">
+<option value="Control+Alt+Space">Ctrl + Alt + Space</option>
+<option value="Control+Shift+Space">Ctrl + Shift + Space</option>
+<option value="Control+Alt+D">Ctrl + Alt + D</option>
+</select></label>
+<p id="shortcut-status"></p>
+<label><input type="checkbox" id="microphone"> Allow microphone for FlowGPT dictation</label>
+<label><input type="checkbox" id="background"> Keep running in the tray when closed</label>
+<label><input type="checkbox" id="login"> Start at login</label>
+</section>
+<section aria-labelledby="history-title"><h2 id="history-title">History</h2><div id="history"></div></section>
+<button id="quit">Quit FlowGPT</button>
+</main>
+</body>
+</html>

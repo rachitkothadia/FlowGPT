@@ -1,0 +1,32 @@
+{
+  "name": "flowgpt",
+  "version": "1.4.6",
+  "description": "Desktop dictation through your ChatGPT connection",
+  "author": "FlowGPT contributors <rachitkothadia@users.noreply.github.com>",
+  "homepage": "https://github.com/rachitkothadia/FlowGPT",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare:assets": "node prepare.cjs",
+    "start": "npm run prepare:assets && electron .",
+    "test": "npm run prepare:assets && node --test tests/*.test.cjs",
+    "package:linux": "npm run prepare:assets && electron-builder --linux AppImage deb rpm --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "in.vardaan.flowgpt",
+    "productName": "FlowGPT",
+    "executableName": "flowgpt",
+    "artifactName": "${productName}-${version}-Linux-${arch}.${ext}",
+    "files": ["*.cjs", "*.html", "*.css", "ui.js", "generated/**", "!prepare.cjs"],
+    "linux": {
+      "category": "Utility",
+      "icon": "generated/icon.png",
+      "maintainer": "FlowGPT contributors <rachitkothadia@users.noreply.github.com>"
+    }
+  }
+}
