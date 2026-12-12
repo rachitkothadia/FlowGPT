@@ -23,6 +23,11 @@ esac
 useradd --create-home --shell /bin/bash flowcheck
 profile=/home/flowcheck
 install -d -o flowcheck -g flowcheck -m 700 "$profile/runtime"
+if [[ "$flavor" != arch ]] && ! runuser -u flowcheck -- unshare --user true 2>/dev/null; then
+  # Root's user-namespace probe in the packaging template can pass when
+  # the container's normal desktop user still needs Chromium's SUID helper.
+  chmod 4755 /opt/FlowGPT/chrome-sandbox
+fi
 runuser -u flowcheck -- env XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR="$profile/runtime" \
   FLOWGPT_SMOKE_REPORT="$profile/report.json" timeout 80s dbus-run-session -- \
   xvfb-run -a "$executable" --ozone-platform=x11 --smoke-test

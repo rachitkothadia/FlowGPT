@@ -21,7 +21,7 @@ window.flow.onState(state => {
   byId('connect').disabled=busy;
   byId('status').textContent=state.launchError || state.message || (busy ? 'Listening…' : 'Ready');
   byId('preview').textContent=state.preview || '';
-  byId('shortcut-status').textContent=state.shortcutAvailable ? 'Shortcut registered. Results go to the clipboard.' :
+  byId('shortcut-status').textContent=state.shortcutAvailable ? 'Shortcut registered. Uses focused input when available.' :
     'Global shortcut is unavailable here. Use the window, tray, or a desktop shortcut.';
   for (const key of settingsKeys) {
     const input=byId(key);

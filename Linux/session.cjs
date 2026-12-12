@@ -12,7 +12,7 @@ async function waitFor(read, accept, seconds, signal) {
   throw Error('ChatGPT did not respond in time. Check the connection and try again.');
 }
 
-async function dictate({ invoke, stop, signal, update, save, copy }) {
+async function dictate({ invoke, stop, signal, update, save, copy, insert = async () => false }) {
   let microphoneStarted = false;
   let recorderStarted = false;
   let completed = false;
@@ -65,14 +65,18 @@ async function dictate({ invoke, stop, signal, update, save, copy }) {
     }, 30, signal);
     signal.throwIfAborted();
     await save(state.text);
-    let copyError;
-    try { await copy(state.text); } catch (error) { copyError = error; }
+    let inserted = false, copyError;
+    try { inserted = await insert(state.text); } catch {}
+    if (!inserted) {
+      try { await copy(state.text); } catch (error) { copyError = error; }
+    }
     completed = true;
     await invoke('endAudio').catch(() => {});
     microphoneStarted = false;
     let draftKept = false;
     try { await invoke('discard', state.text); } catch { draftKept = true; }
     if (copyError) return { phase:'error', message:'Clipboard unavailable. Your transcript is saved in History.', draftKept };
+    if (inserted) return { phase:'inserted', message:'Inserted into focused field', draftKept };
     return { phase:'copied', message:'Copied to clipboard', draftKept };
   } finally {
     if (!completed && recorderStarted) await invoke('cancel').catch(() => {});

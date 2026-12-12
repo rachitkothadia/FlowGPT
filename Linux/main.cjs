@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { xdg, readJSON, writePrivate } = require('./desktop.cjs');
 const { dictate } = require('./session.cjs');
+const insertion = require('./insertion.cjs');
 const { randomUUID } = require('node:crypto');
 
 const domain = 'https://chatgpt.com';
@@ -38,7 +39,7 @@ const validSettings = value => value && shortcuts.includes(value.shortcut) &&
 
 let main, connection, tray, active, settings=defaults, history=[], status={phase:'idle',message:'Ready'};
 let shortcutAvailable=false, launchError='', quitting=false, settingPending=false;
-let invokeGeneration=0;
+let invokeGeneration=0, connectionLoad;
 const secure = { sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true };
 const authHosts = new Set(['chatgpt.com','auth.openai.com','auth0.openai.com','accounts.google.com',
   'login.live.com','login.microsoftonline.com','appleid.apple.com','account.apple.com']);
@@ -70,8 +71,13 @@ function canRequestAudio(contents, details, types) {
 
 async function openConnection(show = true) {
   if (active) return;
-  if (connection && !connection.isDestroyed()) { if (show) connection.show(); return; }
-  const partition=session.fromPartition('persist:chatgpt',{cache:false});
+  if (connection && !connection.isDestroyed()) {
+    if (show) connection.show();
+    if (connectionLoad) return connectionLoad;
+    if (!connection.webContents.getURL()) return loadConnection(connection);
+    return;
+  }
+  const partition=session.fromPartition(smoke ? 'flowgpt-fixture' : 'persist:chatgpt');
   partition.setPermissionRequestHandler((contents, permission, respond, details) => {
     let allowed=false;
     try { allowed=permission === 'media' && canRequestAudio(contents,details,details.mediaTypes); } catch {}
@@ -83,7 +89,7 @@ async function openConnection(show = true) {
         canRequestAudio(contents,details);
     } catch { return false; }
   });
-  if (smoke) await partition.protocol.handle('https', request => {
+  if (smoke && !partition.protocol.isProtocolHandled('https')) await partition.protocol.handle('https', request => {
     const url=new URL(request.url);
     if (url.origin !== domain || url.pathname !== '/fixture.html') return new Response('',{status:404});
     return new Response(readFileSync(assets('fixture.html')),{headers:{'Content-Type':'text/html; charset=utf-8'}});
@@ -99,19 +105,44 @@ async function openConnection(show = true) {
   for (const event of ['will-navigate','will-redirect']) {
     contents.on(event,(ev,url) => { if (!allowedURL(url)) ev.preventDefault(); });
   }
-  contents.on('did-start-navigation', (_event, details) => {
-    if (details.isMainFrame && !details.isInPlace) invokeGeneration++;
+  contents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) invokeGeneration++;
   });
   contents.on('render-process-gone',() => {
     active?.abort.abort();
-    if (!connection.isDestroyed()) connection.destroy();
+    if (connection && !connection.isDestroyed()) connection.destroy();
   });
   connection.on('close',event => {
     if (!quitting) { event.preventDefault(); connection.hide(); }
   });
   connection.on('closed',() => {connection=null;invokeGeneration++;});
-  try { await connection.loadURL(smoke ? domain+'/fixture.html' : domain+'/'); }
-  catch { publish({phase:'error',message:'ChatGPT could not load. Close the connection window and retry.'}); }
+  await loadConnection(connection);
+}
+
+function loadConnection(window) {
+  const contents=window.webContents;
+  const started=performance.now();
+  let timeout;
+  window.setTitle('Connecting to ChatGPT…');
+  connectionLoad=Promise.race([
+    window.loadURL(smoke ? domain+'/fixture.html' : domain+'/'),
+    new Promise((_,reject) => { timeout=setTimeout(() => reject(Error('ChatGPT connection timed out.')),20000); })
+  ]).then(() => {
+    if (!window.isDestroyed()) window.setTitle('Connect ChatGPT');
+    if (smoke) console.log('Fixture connection loaded in '+Math.round(performance.now()-started)+' ms');
+  }).catch(error => {
+    if (!window.isDestroyed()) {
+      contents.stop();
+      window.destroy();
+    }
+    if (smoke) throw error;
+    publish({phase:'error',message:'ChatGPT could not load. Click Connect ChatGPT to retry.'});
+    notify(status.message);
+  }).finally(() => {
+    clearTimeout(timeout);
+    connectionLoad=null;
+  });
+  return connectionLoad;
 }
 
 async function invoke(action, expected='') {
@@ -176,11 +207,12 @@ function toggle() {
     publish({phase:'error',message:launchError || 'Enable microphone and open Connect ChatGPT first.'});
     return Promise.resolve();
   }
+  const target = smoke ? Promise.resolve(null) : insertion.capture();
   const job={stop:false,abort:new AbortController()};
   active=job;
   publish({phase:'starting',message:'Starting microphone…'});
   job.done=dictate({invoke,stop:() => job.stop,signal:job.abort.signal,
-    update:publish,save,copy:async text => {
+    update:publish,save,insert:async text => insertion.insert(await target,text),copy:async text => {
       await clipboard.writeText(text);
       if (await clipboard.readText() !== text) throw Error('Clipboard write was not delivered.');
     }})
@@ -260,7 +292,7 @@ async function start() {
   registerShortcut();
   powerMonitor.on('suspend',() => active?.abort.abort());
   await main.loadFile(path.join(__dirname,'index.html'));
-  if (settings.microphone && !smoke) void openConnection(false).catch(failure);
+  if (!smoke) void openConnection(false).catch(failure);
   if (!process.argv.includes('--background') || !tray || !settings.background) showMain();
   if (smoke) await require('./smoke.cjs')({openConnection,invoke,toggle,publish,main,tray,history:() => history,
     settings:async () => { await updateSettings({...settings,microphone:true,background:true}); },

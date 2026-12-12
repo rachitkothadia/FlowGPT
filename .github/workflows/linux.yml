@@ -25,7 +25,7 @@ jobs:
       - name: Linux runtime and packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb openbox weston dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libsecret-1-0 libnotify4 xdg-utils rpm squashfs-tools
+          sudo apt-get install -y xvfb openbox weston dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libsecret-1-0 libnotify4 xdg-utils rpm squashfs-tools libatspi2.0-dev
       - name: Build installers
         working-directory: Linux
         run: |
