@@ -9,15 +9,15 @@
 	<key>CFBundleIconFile</key>
 	<string>Flow.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>in.vardaan.flow</string>
+	<string>in.vardaan.flowgpt</string>
 	<key>CFBundleName</key>
 	<string>FlowGpt</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4.2</string>
+	<string>1.4.6</string>
 	<key>CFBundleVersion</key>
-	<string>31</string>
+	<string>35</string>
 	<key>FlowBrowserBridge</key>
 	<true/>
 	<key>LSMinimumSystemVersion</key>

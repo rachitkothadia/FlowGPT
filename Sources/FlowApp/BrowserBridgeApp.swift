@@ -131,8 +131,8 @@ private struct UpdateNotice: View {
     private var status: NSStatusItem!
     private var updatePanel: NSPanel?
     private var hudDismissal: Task<Void, Never>?
-    private var statusRecovery: Timer?
     private var activationObserver: NSObjectProtocol?
+    private var previousApp: NSRunningApplication?
     private var settingsPresentation: Task<Void, Never>?
     static let reopenNotification = Notification.Name("in.vardaan.flow.showSettings")
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -183,30 +183,14 @@ private struct UpdateNotice: View {
             // window the user closed. Errors/recovery remain available here.
             status?.button?.toolTip = "FlowGpt · " + model.session.message
         }
-        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        status.autosaveName = "FlowGPT.MainStatus"
-        status.behavior = []
-        status.isVisible = true
-        if let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "FlowGPT") {
-            image.size = NSSize(width: 18, height: 18); image.isTemplate = true
-            status.button?.image = image
-        } else { status.button?.title = "FG" }
-        status.button?.toolTip = "FlowGPT · Open dictation, history and settings"
-        statusRecovery = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.status?.isVisible = true }
-        }
         InsertionService.prepareFrontmostApplication()
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { InsertionService.prepareFrontmostApplication() }
+        rememberForegroundApp(NSWorkspace.shared.frontmostApplication)
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.rememberForegroundApp(NSWorkspace.shared.frontmostApplication)
+                InsertionService.prepareFrontmostApplication()
+            }
         }
-        let menu = NSMenu()
-        let connection = NSMenuItem(title: "Connecting to ChatGPT…", action: nil, keyEquivalent: "")
-        connection.isEnabled = false; menu.addItem(connection); menu.addItem(.separator())
-        for (title, action) in [("Start / finish dictation", #selector(toggle)), ("Connect ChatGPT", #selector(connect)), ("Open FlowGPT", #selector(showSettings)), ("Quit FlowGpt", #selector(quit))] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
-        }
-        status.menu = menu
-        menu.delegate = self
         let main = NSMenu(), appItem = NSMenuItem(), appMenu = NSMenu(title: "FlowGpt")
         let settingsItem = NSMenuItem(title: "History and settings", action: #selector(showSettings), keyEquivalent: ","); settingsItem.target = self
         appMenu.addItem(settingsItem)
@@ -217,12 +201,34 @@ private struct UpdateNotice: View {
         editItem.submenu = edit; main.addItem(editItem); NSApp.mainMenu = main
         let loginLaunch = NSAppleEventManager.shared().currentAppleEvent?.eventID == AEEventID(kAEOpenApplication)
             && NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        registerStatusItem()
         if !CommandLine.arguments.contains("--background") && !loginLaunch { showSettings() } else { NSApp.setActivationPolicy(.accessory) }
         if checkingWindows { checkWindowLifecycle() }
         if !checkingWindows {
             model.updater.onAvailable = { [weak self] update in self?.showUpdateNotice(version: update.version) }
             model.updater.startAutomaticChecks { [weak self] in self?.model.session.state.busy ?? true }
         }
+    }
+    private func registerStatusItem() {
+        status = NSStatusBar.system.statusItem(withLength: 20)
+        // Use a new slot once, then preserve the user's placement across launches.
+        status.autosaveName = "FlowGPT.Status"
+        status.behavior = []
+        status.isVisible = true
+        if let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "FlowGPT") {
+            image.size = NSSize(width: 16, height: 16); image.isTemplate = true
+            status.button?.image = image
+        } else { status.button?.title = "FG" }
+        status.button?.setAccessibilityLabel("FlowGPT")
+        status.button?.toolTip = "FlowGPT · Open dictation, history and settings"
+        let menu = NSMenu()
+        let connection = NSMenuItem(title: "Connecting to ChatGPT…", action: nil, keyEquivalent: "")
+        connection.isEnabled = false; menu.addItem(connection); menu.addItem(.separator())
+        for (title, action) in [("Start / finish dictation", #selector(toggle)), ("Connect ChatGPT", #selector(connect)), ("Open FlowGPT", #selector(showSettings)), ("Quit FlowGpt", #selector(quit))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
+        }
+        status.menu = menu
+        menu.delegate = self
     }
     private func showUpdateNotice(version: String) {
         guard !model.session.state.busy else { return }
@@ -245,10 +251,13 @@ private struct UpdateNotice: View {
     private func runWindowLifecycle() async {
         try? await Task.sleep(for: .milliseconds(300))
         let initiallyVisible = settings.isVisible && NSApp.activationPolicy() == .regular
+        let originalItem = status
         settings.performClose(nil)
+        try? await Task.sleep(for: .milliseconds(300))
         var checks: [String: Bool] = ["freshLaunchShowsWindow": initiallyVisible,
             "closedSettingsRemainResident": !settings.isVisible,
             "dockHiddenAfterClose": NSApp.activationPolicy() == .accessory,
+            "flowReleasesForegroundAfterClose": !NSApp.isActive && NSWorkspace.shared.frontmostApplication != .current,
             "menuBarRegistered": status.isVisible && status.button != nil,
             "menuBarIconOrLabel": status.button?.image != nil || status.button?.title == "FG",
             "nonactivatingStrip": !panel.canBecomeKey && !panel.canBecomeMain]
@@ -266,6 +275,7 @@ private struct UpdateNotice: View {
         settings.performClose(nil)
         try? await Task.sleep(for: .milliseconds(200))
         checks["dockHiddenAfterReclose"] = !settings.isVisible && NSApp.activationPolicy() == .accessory
+        checks["menuBarItemSurvivesCloseAndReopen"] = status === originalItem && status.menu != nil
         model.session.onState?(.starting)
         checks["stripVisibleDuringStartup"] = panel.isVisible
         checks["compactStrip"] = panel.frame.size == NSSize(width: 116, height: 44)
@@ -275,19 +285,52 @@ private struct UpdateNotice: View {
             model.session.onState?(state)
             checks["noReopenAfter\(state.rawValue)"] = !settings.isVisible && !panel.isVisible
         }
-        let report: [String: Any] = ["type": "Native window lifecycle fixture; no microphone, account or permissions changed", "checks": checks, "passed": checks.values.allSatisfy { $0 }]
+        let menuBarWindow = status.button?.window
+        let occupiesRightSide = menuBarWindow.map { window in
+            NSScreen.screens.contains { screen in
+                let top = NSRect(x: screen.frame.midX, y: screen.frame.maxY - 50,
+                                 width: screen.frame.width / 2, height: 50)
+                return top.contains(NSPoint(x: window.frame.midX, y: window.frame.midY))
+            }
+        } ?? false
+        let menuBar: [String: Any] = [
+            "onRightSide": occupiesRightSide,
+            "windowVisible": menuBarWindow?.isVisible ?? false,
+            "windowUnoccluded": menuBarWindow?.occlusionState.contains(.visible) ?? false,
+            "frameIntersectsDisplay": menuBarWindow.map { window in
+                NSScreen.screens.contains { $0.frame.intersects(window.frame) }
+            } ?? false,
+            "frame": menuBarWindow.map { NSStringFromRect($0.frame) } ?? "none"
+        ]
+        let report: [String: Any] = ["menuBar": menuBar, "type": "Native window lifecycle fixture; no microphone, account or permissions changed", "checks": checks, "passed": checks.values.allSatisfy { $0 }]
         if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: URL(fileURLWithPath: "/tmp/flowgpt-window-check.json"), options: .atomic) }
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === settings else { return true }
         settingsPresentation?.cancel()
+        let wasActive = NSApp.isActive
         sender.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
+        if wasActive {
+            NSApp.deactivate()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, NSApp.activationPolicy() == .accessory else { return }
+                let frontmost = NSWorkspace.shared.frontmostApplication
+                if let frontmost, frontmost != .current, frontmost.activationPolicy == .regular { return }
+                if let previousApp, !previousApp.isTerminated, previousApp.activate() { return }
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
+            }
+        }
         return false
+    }
+    private func rememberForegroundApp(_ app: NSRunningApplication?) {
+        guard let app, app != .current, app.activationPolicy == .regular else { return }
+        previousApp = app
     }
     @objc private func showSettings() {
         settingsPresentation?.cancel()
+        rememberForegroundApp(NSWorkspace.shared.frontmostApplication)
         NSApp.setActivationPolicy(.regular)
         NSApp.unhide(nil)
         if settings.isMiniaturized { settings.deminiaturize(nil) }
@@ -311,7 +354,6 @@ private struct UpdateNotice: View {
         hudDismissal?.cancel()
         settingsPresentation?.cancel()
         DistributedNotificationCenter.default().removeObserver(self)
-        statusRecovery?.invalidate()
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         model.stopPolling()
         model.shortcuts.stop()

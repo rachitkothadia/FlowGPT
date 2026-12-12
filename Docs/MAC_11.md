@@ -19,7 +19,7 @@ Standard editable text, search and address fields use the same focused-field ins
 
 Starting with 1.1.1, FlowGpt checks GitHub shortly after launch and every six hours while it runs. A small notice appears without taking keyboard focus, even when the main window is closed. Choose **Download update** or **Later**. Each available version is announced once per launch, after any active dictation finishes. Fully quitting the menu-bar app stops checks; they resume on the next launch.
 
-Choose **About → Check for updates**. FlowGpt checks this repository's published releases, including previews, for a newer DMG compatible with your Mac. **Download & open installer** verifies the published SHA-256 checksum before opening the installer. Quit FlowGpt, then replace the application in Applications. Connection and history stay in the existing application-support folder. Permission refresh may still be required when the application's signing identity changes. This preview does not silently replace the app or bypass Gatekeeper; automatic signed installation is not enabled without the developer's real signing/notarization credentials.
+Choose **About → Check for updates**. FlowGpt checks this repository's published releases, including previews, for a newer DMG compatible with your Mac. **Download & open installer** verifies the published SHA-256 checksum before opening the installer. Quit FlowGpt, then replace the application in Applications. Local history stays in the existing application-support folder. When upgrading from a Mac build before 1.4.6, macOS may ask you to grant permissions, sign in to ChatGPT, or enable launch at login again because the app identifier changed. This preview does not silently replace the app or bypass Gatekeeper; automatic signed installation is not enabled without the developer's real signing/notarization credentials.
 
 Checksums detect corruption or a mismatched release download. They do not replace publisher signing. Developer ID signing and Apple notarization require the developer's real Apple credentials. The distribution script refuses to claim a signed/notarized release without them; local preview builds remain ad hoc signed and Gatekeeper may warn.
 
@@ -44,7 +44,7 @@ For 1.2 permission and formatting details, see [the release notes](FLOWGPT_12.md
 [FlowGPT 1.3 changes and verification](https://github.com/rachitkothadia/FlowGPT/blob/main/Docs/FLOWGPT_13.md).
 
 ## Menu bar and custom editors (1.3.4)
-FlowGpt registers a stable, template menu-bar icon and restores it if removed by the menu-bar service. A Dock icon provides a second way to reopen History and settings when macOS has insufficient menu-bar space. Closing the window keeps dictation running.
+FlowGpt uses a waveform icon in the menu bar. Closing the window hides the Dock icon and keeps dictation running. Open FlowGpt from Applications if macOS hides the menu bar item.
 
 Electron accessibility is prepared when you activate the destination app, before the dictation shortcut. Custom editors exposing a caret plus range-replacement capability can accept paste without a writable whole-document value. Explicit read-only/disabled fields and changed destinations stay blocked. Live Codex input verification is unavailable because the computer-control tool blocks access to Codex; this release does not claim that live check passed.
 

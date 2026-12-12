@@ -322,7 +322,14 @@ import Darwin
             catch { fputs("FlowGPT login item reset failed: \(error.localizedDescription)\n", stderr); exit(1) }
             return
         }
-        if NSRunningApplication.runningApplications(withBundleIdentifier: "in.vardaan.flow").contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+        // The previous bundle still listens for the same reopen notification.
+        let installedIdentifiers = Set([Bundle.main.bundleIdentifier ?? "in.vardaan.flowgpt", "in.vardaan.flow"])
+        let anotherInstanceIsRunning = installedIdentifiers.contains { identifier in
+            NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains {
+                $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            }
+        }
+        if anotherInstanceIsRunning {
             if !CommandLine.arguments.contains("--background") {
                 DistributedNotificationCenter.default().postNotificationName(BrowserBridgeDelegate.reopenNotification, object: nil, userInfo: nil, deliverImmediately: true)
             }

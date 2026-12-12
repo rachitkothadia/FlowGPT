@@ -21,7 +21,8 @@ codesign --verify --strict --verbose=2 "$app"
 "$app/Contents/MacOS/FlowGpt" --self-check > release/flowgpt/bundle-check.json
 bundle="$project_dir/release/flowgpt/FlowGpt.app"
 if [[ -e "$bundle" ]]; then
-    [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Contents/Info.plist")" == 'in.vardaan.flow' ]] || exit 1
+    previous_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Contents/Info.plist")
+    [[ "$previous_id" == 'in.vardaan.flow' || "$previous_id" == 'in.vardaan.flowgpt' ]] || exit 1
     rm -rf "$bundle"
 fi
 ditto "$app" "$bundle"
