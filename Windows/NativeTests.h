@@ -109,7 +109,17 @@ inline int nativeTests(){
         };
         double deadline=now()+30;while(!browser.ready()&&now()<deadline){messages();Sleep(20);}Sleep(200);messages();
         check(L"webviewFixtureReady",browser.ready());check(L"oldBrowserMicrophoneDecisionRemoved",browser.microphoneDecisionReset);check(L"temporaryChatVerified",request(L"state")&&result.GetNamedBoolean(L"temporary",false));
-        check(L"browserHidden",!browser.visible());check(L"nativeStreamCreated",request(L"captureNative"));
+        check(L"browserHidden",!browser.visible());
+        browser.show();
+        check(L"connectionWindowHasNativeRecoveryControls",browser.connectionControlsVisible());
+        browser.simulateConnectionFailureForFixture();
+        check(L"failedConnectionKeepsReloadAvailable",!browser.ready()&&browser.connectionControlsVisible());
+        browser.retryConnectionForFixture();
+        deadline=now()+30;
+        while(!browser.ready()&&now()<deadline){messages();Sleep(20);}
+        check(L"connectionWindowReloadRecovers",browser.ready()&&request(L"state"));
+        browser.hide();
+        check(L"nativeStreamCreated",request(L"captureNative"));
         std::vector<float> samples(16000);for(size_t i=0;i<samples.size();++i)samples[i]=float(0.3*std::sin(i*2*3.141592653589793*440/16000));
         AudioQueue opening;for(size_t i=0;i<samples.size();i+=160)opening.push(samples.data()+i,160);bool delivered=true;
         while(opening.pending()){auto batch=opening.peekBatch(3200);if(!request(L"feedAudio",wide(base64(batch.samples.data(),batch.samples.size()*4)))||!opening.acknowledgeThrough(batch.id)){delivered=false;break;}}

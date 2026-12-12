@@ -100,9 +100,22 @@ import CoreAudio
             await browser.checkConnection()
             checks["expiredLoginDoesNotReloadLoop"] = !browser.connected && browser.recoveryReloads == 1 && browser.connectionMessage.contains("Sign in")
             browser.shutdown()
-            let report: [String: Any] = ["type": "Production connection manager with isolated nonpersistent WebKit fixture", "checks": checks, "passed": checks.count == 6 && checks.values.allSatisfy { $0 }]
+
+            let firstLoad = ChatGPTBrowser(fixtureHTML: html)
+            checks["noURLBeforeFirstLoad"] = firstLoad.webView.url?.host == nil
+            firstLoad.webView(firstLoad.webView, didFailProvisionalNavigation: nil, withError: URLError(.notConnectedToInternet))
+            checks["failedLoadShowsAnAction"] = firstLoad.pageMessage.contains("Reload")
+            await firstLoad.checkConnection()
+            checks["failedFirstNavigationRetriesWithoutAURL"] = firstLoad.recoveryReloads == 1
+            for _ in 0..<100 {
+                if firstLoad.connected { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            checks["failedFirstNavigationRecovers"] = firstLoad.connected && firstLoad.pageMessage == "ChatGPT connected"
+            firstLoad.shutdown()
+            let report: [String: Any] = ["type": "Production connection manager with isolated nonpersistent WebKit fixture", "checks": checks, "passed": checks.count == 10 && checks.values.allSatisfy { $0 }]
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: URL(fileURLWithPath: "/tmp/flowgpt-recovery-check.json"), options: .atomic) }
-            NSApp.terminate(nil)
+            NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
         }
     }
     private static func outputSnapshot() -> [String: Any] {

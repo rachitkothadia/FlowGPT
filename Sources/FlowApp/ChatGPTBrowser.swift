@@ -21,6 +21,9 @@ private final class ConnectionWindow: NSWindow {
     private(set) var connectionMessage = "Connecting to ChatGPT…"
     private var owned = false
     private var window: ConnectionWindow?
+    private var pageStatus: NSTextField?
+    private var reloadButton: NSButton?
+    private(set) var pageMessage = "Loading ChatGPT…"
     private var lastError: String?
     private var home = URL(string: "https://chatgpt.com/")!
     private(set) var audioLevel: Double = 0
@@ -53,23 +56,52 @@ private final class ConnectionWindow: NSWindow {
         super.init()
         webView.uiDelegate = self; webView.navigationDelegate = self
     }
-    private func prepareWindow() {
+    private func prepareWindow(loadInitialPage: Bool = true) {
         if window == nil {
             let value = ConnectionWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 740), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             value.title = "FlowGpt · ChatGPT connection"
-            value.isReleasedWhenClosed = false; value.contentView = webView; value.center()
+            value.isReleasedWhenClosed = false
+            let status = NSTextField(wrappingLabelWithString: pageMessage)
+            status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            status.textColor = .secondaryLabelColor
+            status.maximumNumberOfLines = 1
+            status.lineBreakMode = .byTruncatingTail
+            let reload = NSButton(title: "Reload", target: self, action: #selector(retryConnection))
+            reload.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let bar = NSStackView(views: [status, reload])
+            bar.alignment = .centerY
+            bar.edgeInsets = NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+            bar.spacing = 12
+            let content = NSView()
+            content.addSubview(bar)
+            content.addSubview(webView)
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            webView.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                bar.topAnchor.constraint(equalTo: content.topAnchor),
+                bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                webView.topAnchor.constraint(equalTo: bar.bottomAnchor),
+                webView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                webView.bottomAnchor.constraint(equalTo: content.bottomAnchor)
+            ])
+            value.contentView = content
+            value.center()
+            pageStatus = status
+            reloadButton = reload
             window = value
             hide()
-            loadHome()
+            if loadInitialPage { loadHome() }
         }
     }
     private func loadHome() {
         if let fixtureHTML { webView.loadHTMLString(fixtureHTML, baseURL: home) }
-        else { webView.load(URLRequest(url: home)) }
+        else { webView.load(URLRequest(url: home, timeoutInterval: 25)) }
     }
     private func reloadPage() {
-        if let fixtureHTML { webView.loadHTMLString(fixtureHTML, baseURL: home) }
-        else { webView.reload() }
+        if fixtureHTML != nil || webView.url?.host == nil { loadHome() }
+        else { webView.reloadFromOrigin() }
     }
     func restoreConnection() {
         prepareWindow()
@@ -90,22 +122,36 @@ private final class ConnectionWindow: NSWindow {
     }
     func checkConnection() async {
         guard !owned else { return }
-        if webView.isLoading, ProcessInfo.processInfo.systemUptime - navigationStartedAt < 30 { return }
+        reloadButton?.isEnabled = true
+        let elapsed = ProcessInfo.processInfo.systemUptime - navigationStartedAt
+        if webView.isLoading, elapsed < 30 { return }
         if let state = try? await evaluate("state", ignorePageError: true) {
-            if state["login"] as? Bool == true { connected = false; connectionMessage = "Sign in to ChatGPT again"; return }
+            if state["login"] as? Bool == true {
+                connected = false; connectionMessage = "Sign in to ChatGPT again"
+                setPageMessage(connectionMessage)
+                return
+            }
             if !(state["text"] as? String ?? "").isEmpty { return }
             if state["recording"] as? Bool == true || state["transcribing"] as? Bool == true { return }
             if state["ready"] as? Bool == true {
                 lastError = nil
                 if state["temporary"] as? Bool != true { _ = try? await evaluate("prepare"); return }
-                lastError = nil; connected = true; connectionMessage = "ChatGPT connected"; recovery.ready(); return
+                lastError = nil; connected = true; connectionMessage = "ChatGPT connected"; setPageMessage(connectionMessage); recovery.ready(); return
             }
         }
         // Never repeatedly reload a login/authorization page.
-        guard webView.url?.host == "chatgpt.com" else { connected = false; connectionMessage = "Finish signing in to ChatGPT"; return }
-        guard lastError != nil || ProcessInfo.processInfo.systemUptime - navigationStartedAt >= 20 else { return }
+        if let host = webView.url?.host, host != "chatgpt.com" {
+            connected = false; connectionMessage = "Finish signing in to ChatGPT"
+            if lastError == nil && !webView.isLoading { setPageMessage(connectionMessage) }
+            return
+        }
+        guard lastError != nil || elapsed >= 20 else { return }
+        if webView.isLoading || webView.url?.host == nil || lastError != nil {
+            setPageMessage("ChatGPT did not load. Try Reload.")
+        }
         if recovery.request(now: ProcessInfo.processInfo.systemUptime, active: owned, needsLogin: false, hasDraft: observedDraft) {
             connected = false; connectionMessage = "Reconnecting to ChatGPT…"; lastError = nil
+            prepareWindow(loadInitialPage: false)
             recoveryReloads += 1; webView.stopLoading(); reloadPage()
         }
     }
@@ -116,6 +162,10 @@ private final class ConnectionWindow: NSWindow {
         window?.alphaValue = 1
         window?.center()
         window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        reloadButton?.isEnabled = !owned
+        if !owned, !webView.isLoading, (lastError != nil || webView.url?.host == nil) {
+            Task { [weak self] in await self?.checkConnection() }
+        }
     }
     func hide() {
         guard let window else { return }
@@ -133,10 +183,24 @@ private final class ConnectionWindow: NSWindow {
         guard let window, window.isVisible, window.alphaValue >= 0.01 else { return false }
         return NSScreen.screens.contains { $0.frame.intersects(window.frame) }
     }
+    private func setPageMessage(_ message: String) {
+        pageMessage = message
+        pageStatus?.stringValue = message
+    }
+    @objc private func retryConnection() { reload() }
     func reload() {
         guard !owned else { return }
-        prepareWindow(); lastError = nil; connected = false
-        connectionMessage = "Reconnecting…"; reloadPage()
+        guard !observedDraft else {
+            setPageMessage("A ChatGPT draft is present. Clear it before reloading.")
+            return
+        }
+        prepareWindow()
+        recovery.ready()
+        lastError = nil
+        connected = false
+        connectionMessage = "Reconnecting…"
+        webView.stopLoading()
+        loadHome()
     }
     private func checkOrigin(ignorePageError: Bool = false) throws {
         guard let url = webView.url, url.scheme == "https", url.host == "chatgpt.com" else {
@@ -172,6 +236,7 @@ private final class ConnectionWindow: NSWindow {
         try Task.checkCancellation()
         try microphone.start()
         owned = true
+        reloadButton?.isEnabled = false
         inputName = microphone.inputName
         captureStartMilliseconds = Date().timeIntervalSince(began) * 1_000
         metering = Task { [weak self] in
@@ -300,7 +365,7 @@ private final class ConnectionWindow: NSWindow {
         return state["ready"] as? Bool == true || state["transcribing"] as? Bool == true
     }
     func discard(_ expected: String) async throws {
-        defer { owned = false; audioLevel = 0 }
+        defer { owned = false; reloadButton?.isEnabled = true; audioLevel = 0 }
         await releaseAudio()
         _ = try await evaluate("discard", expected: expected)
     }
@@ -311,7 +376,7 @@ private final class ConnectionWindow: NSWindow {
         // Do not throw away returned text if transcription already finished.
         _ = try? await evaluate("cancel")
         await releaseAudio()
-        owned = false; audioLevel = 0; recorderReady = false
+        owned = false; reloadButton?.isEnabled = true; audioLevel = 0; recorderReady = false
     }
     private func releaseAudio() async {
         microphone.cancel()
@@ -348,18 +413,27 @@ private final class ConnectionWindow: NSWindow {
     }
     private func navigationFailed(_ error: any Error) {
         guard !BrowserConnectionRecovery.cancelledNavigation(error) else { return }
+        connectionCheck?.cancel()
         lastError = error.localizedDescription; connected = false; connectionMessage = "Connection interrupted; retrying…"
+        setPageMessage("ChatGPT could not load. Try Reload.")
         if owned && recorderReady { startupError = "The connection was interrupted. Captured speech was not silently discarded or pasted as complete." }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { navigationFailed(error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { navigationFailed(error) }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        connectionCheck?.cancel()
         navigationStartedAt = ProcessInfo.processInfo.systemUptime
         connected = false; connectionMessage = "Connecting to ChatGPT…"
+        setPageMessage("Loading ChatGPT…")
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         lastError = nil
         connectionCheck?.cancel()
+        guard webView.url?.host == "chatgpt.com" else {
+            setPageMessage("Finish signing in to ChatGPT")
+            return
+        }
+        setPageMessage("Checking ChatGPT connection…")
         connectionCheck = Task { [weak self] in
             guard let self else { return }
             for _ in 0..<100 {
@@ -370,16 +444,21 @@ private final class ConnectionWindow: NSWindow {
                     } else {
                         connected = state["temporary"] as? Bool == true
                         connectionMessage = connected ? "ChatGPT connected" : "Open an empty Temporary Chat"
+                        setPageMessage(connectionMessage)
                         return
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            guard !Task.isCancelled else { return }
             connected = false; connectionMessage = "Sign in or check the ChatGPT connection"
+            setPageMessage("Sign in to continue. If the page is blank, try Reload.")
         }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        connectionCheck?.cancel()
         lastError = "ChatGPT browser stopped"; connected = false; connectionMessage = "Reconnecting after browser interruption…"
+        setPageMessage("ChatGPT's browser stopped. Try Reload.")
         if owned && audioPump != nil { startupError = "ChatGPT’s renderer stopped while dictating. No incomplete text was pasted." }
         else if !owned { Task { [weak self] in await self?.checkConnection() } }
     }
