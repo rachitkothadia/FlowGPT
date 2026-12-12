@@ -59,6 +59,8 @@ jobs:
             image: debian:12
           - distro: fedora
             image: fedora:43
+          - distro: mint
+            image: linuxmintd/mint22.3-amd64@sha256:304bbf7ec2a61252962c5210467d231a141661490e8962f52fd4df7688370369
           - distro: arch
             image: archlinux:base
     steps:
