@@ -31,12 +31,14 @@ helper='/opt/FlowGPT/resources/app.asar.unpacked/generated/insert'
 export FLOWGPT_EDITOR_FIXTURE="$(realpath ../tests/editor.py)" FLOWGPT_INSERT_HELPER="$helper"
 export FLOWGPT_EDITOR_VALUE="$tmp/gtk-value"
 timeout 25s dbus-run-session -- xvfb-run -a bash -ec '
-  export GTK_MODULES=gail:atk-bridge
+  export GTK_MODULES=atk-bridge NO_AT_BRIDGE=0
   openbox >/dev/null 2>&1 &
   compositor=$!
+  for n in {1..30}; do xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" && break; sleep .1; done
   /usr/bin/python3 "$FLOWGPT_EDITOR_FIXTURE" &
   editor=$!
   trap "kill $editor $compositor 2>/dev/null || true" EXIT
+  xdotool search --sync --onlyvisible --name "^FlowGPT test editor$" windowactivate --sync
   for n in {1..30}; do
     token=$("$FLOWGPT_INSERT_HELPER" capture "$$") && break
     sleep .2

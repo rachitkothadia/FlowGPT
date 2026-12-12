@@ -6,6 +6,9 @@ on:
   pull_request:
     paths: ['Linux/**', 'Windows/Bridge/**', '.github/workflows/linux.yml']
   workflow_dispatch:
+concurrency:
+  group: linux-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -25,7 +28,7 @@ jobs:
       - name: Linux runtime and packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb openbox weston dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libsecret-1-0 libnotify4 xdg-utils rpm squashfs-tools libatspi2.0-dev at-spi2-core python3-gi gir1.2-gtk-3.0
+          sudo apt-get install -y xvfb openbox weston dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libsecret-1-0 libnotify4 xdg-utils rpm squashfs-tools libatspi2.0-dev at-spi2-core python3-gi gir1.2-gtk-3.0 xdotool x11-utils
       - name: Build installers
         working-directory: Linux
         run: |
