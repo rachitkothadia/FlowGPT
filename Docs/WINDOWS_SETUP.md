@@ -12,7 +12,7 @@ You need Windows 11 on an Intel/AMD 64-bit PC, internet access, and your own Cha
 4. **Allow your microphone if recording is blocked.** Open **Windows Settings → Privacy & security → Microphone** and turn on **Microphone access** and **Let desktop apps access your microphone**. Select your input device in FlowGPT Settings if needed.
 5. **Dictate.** Click an editable text field, press **Ctrl + Alt + Space**, speak, then press the same shortcut again to finish.
 
-The installer checks Microsoft WebView2 Runtime automatically. Windows may show an unknown-publisher warning for unsigned installers. See [installation help](../README.md#need-help-installing). The [release page](https://github.com/rachitkothadia/FlowGPT/releases/latest) includes the EXE and its checksum.
+The installer checks Microsoft WebView2 Runtime automatically. Windows may show an unknown-publisher warning for unsigned installers. See [installation help](../README.md#installation-help). The [release page](https://github.com/rachitkothadia/FlowGPT/releases/latest) includes the EXE and its checksum.
 
 Use **Try dictation** to try recording inside FlowGPT. Results are saved in **History**. Your own local ChatGPT profile is reused between launches and ordinary upgrades; expired sessions need sign-in again.
 
