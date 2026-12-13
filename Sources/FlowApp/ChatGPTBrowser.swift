@@ -125,6 +125,8 @@ private final class ConnectionWindow: NSWindow {
         reloadButton?.isEnabled = true
         let elapsed = ProcessInfo.processInfo.systemUptime - navigationStartedAt
         if webView.isLoading, elapsed < 30 { return }
+        // A live composer can be ready even when an unrelated resource is stalled.
+        if connected && lastError == nil && webView.isLoading { return }
         if let state = try? await evaluate("state", ignorePageError: true) {
             if state["login"] as? Bool == true {
                 connected = false; connectionMessage = "Sign in to ChatGPT again"
@@ -426,8 +428,15 @@ private final class ConnectionWindow: NSWindow {
         connected = false; connectionMessage = "Connecting to ChatGPT…"
         setPageMessage("Loading ChatGPT…")
     }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        lastError = nil
+        probeCommittedPage()
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         lastError = nil
+        if connectionCheck == nil && !connected { probeCommittedPage() }
+    }
+    private func probeCommittedPage() {
         connectionCheck?.cancel()
         guard webView.url?.host == "chatgpt.com" else {
             setPageMessage("Finish signing in to ChatGPT")
@@ -436,11 +445,24 @@ private final class ConnectionWindow: NSWindow {
         setPageMessage("Checking ChatGPT connection…")
         connectionCheck = Task { [weak self] in
             guard let self else { return }
+            var prepared = false
             for _ in 0..<100 {
                 if Task.isCancelled { return }
-                if let state = try? await evaluate("state"), state["ready"] as? Bool == true {
+                if let state = try? await evaluate("state"), !Task.isCancelled {
+                    if state["login"] as? Bool == true {
+                        connected = false
+                        connectionMessage = "Sign in to ChatGPT again"
+                        setPageMessage(connectionMessage)
+                        return
+                    }
+                    if state["ready"] as? Bool != true {
+                        try? await Task.sleep(for: .milliseconds(200))
+                        continue
+                    }
                     if !owned, state["temporary"] as? Bool != true, (state["text"] as? String ?? "").isEmpty {
-                        _ = try? await evaluate("prepare")
+                        if !prepared {
+                            prepared = (try? await evaluate("prepare")) != nil
+                        }
                     } else {
                         connected = state["temporary"] as? Bool == true
                         connectionMessage = connected ? "ChatGPT connected" : "Open an empty Temporary Chat"
