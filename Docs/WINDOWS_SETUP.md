@@ -6,13 +6,13 @@ The Windows implementation uses C++/WinRT, WinUI 3, WASAPI microphone capture, a
 
 You need Windows 11 on an Intel/AMD 64-bit PC, internet access, and your own ChatGPT account with dictation available. No API key is needed.
 
-1. **[Download FlowGPT for Windows (.exe)](https://github.com/rachitkothadia/FlowGPT/releases/download/v1.1.1/FlowGPT-1.1.1-Windows-x64-Setup.exe).**
+1. **[Download FlowGPT for Windows (.exe)](https://github.com/rachitkothadia/FlowGPT/releases/latest).**
 2. **Install it.** Double-click the file, follow the installer, then open **FlowGPT** from the Start menu.
 3. **Connect ChatGPT.** Click **Connect ChatGPT**, sign in, then close the connection window.
 4. **Allow your microphone if recording is blocked.** Open **Windows Settings → Privacy & security → Microphone** and turn on **Microphone access** and **Let desktop apps access your microphone**. Select your input device in FlowGPT Settings if needed.
 5. **Dictate.** Click an editable text field, press **Ctrl + Alt + Space**, speak, then press the same shortcut again to finish.
 
-The installer checks Microsoft WebView2 Runtime automatically. This preview is unsigned, so Windows may show an unknown-publisher warning. See [installation help](../README.md#need-help-installing). The [release page](https://github.com/rachitkothadia/FlowGPT/releases/tag/v1.1.1) includes the EXE and its checksum.
+The installer checks Microsoft WebView2 Runtime automatically. Windows may show an unknown-publisher warning for unsigned installers. See [installation help](../README.md#need-help-installing). The [release page](https://github.com/rachitkothadia/FlowGPT/releases/latest) includes the EXE and its checksum.
 
 Use **Try dictation** to try recording inside FlowGPT. Results are saved in **History**. Your own local ChatGPT profile is reused between launches and ordinary upgrades; expired sessions need sign-in again.
 
@@ -65,7 +65,6 @@ Use **Copy diagnostics** when reporting a failure. It includes version, state, c
 
 Portable policy tests can run on macOS and Windows. Windows native fixtures use isolated local HTML, synthetic audio, temporary storage, a disposable editor, and window lifecycle checks. They do not establish physical microphone performance or that the real signed-in ChatGPT recorder works hidden. Those checks require the real Windows application with the tester's account and hardware.
 
-See [the current 1.1 verification report](FLOWGPT_11_VALIDATION.md) and [the reported crash diagnosis](WINDOWS_100_CRASH.md). Build evidence and any remaining unverified checks accompany the installer. No 100% speech accuracy, every-editor support, or universal startup-time guarantee is claimed.
 
 ## Build on Windows
 

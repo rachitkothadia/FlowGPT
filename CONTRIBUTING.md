@@ -18,7 +18,7 @@ Keep changes focused. Add regression coverage for state transitions, audio order
 - Do not reset macOS privacy grants or modify the TCC database.
 - Do not bundle account sessions, keys, personal transcripts, or recordings.
 
-Public binaries require Developer ID signing and Apple notarization. Consult [distribution instructions](Docs/DISTRIBUTION.md) before publishing installers.
+Consult the [macOS distribution instructions](Docs/DISTRIBUTION.md) and [Windows publisher signing guide](Docs/PUBLISHER_SIGNING.md). State the signing and notarization status of each installer in its release notes.
 
 ## Reporting bugs
 
