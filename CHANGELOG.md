@@ -80,4 +80,4 @@
 
 ## Earlier Flow versions
 
-Retired versions used Groq Whisper and GPT-OSS, formatting prompts, and experimental lecture and language-processing paths. Historical reports remain under `Docs/FLOW_*`; those features are not claims about the current browser bridge.
+Retired versions used Groq Whisper and GPT-OSS, formatting prompts, and experimental lecture and language-processing paths. Historical reports remain in the Git history for those versions.
