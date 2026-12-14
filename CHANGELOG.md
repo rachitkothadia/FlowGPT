@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- Linux preserves ChatGPT sign-in form submissions, redirects, and authentication popups in the same browser session.
+- One GitHub release includes installers for macOS, Windows, and Linux, with a shared SHA-256 manifest.
+
+
 ## 1.3.2 (Windows)
 
 - Preserve dictation and History when the target field cannot accept automatic typing.
