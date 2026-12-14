@@ -31,7 +31,16 @@ module.exports = fixturePath => async request => {
       if (request.method !== 'POST' || await request.text() !== 'intent=confirm') return new Response(null, {status:400});
       return html("<script>opener.postMessage('finished', location.origin); window.close();</script>");
     case chat + '/fixture.html':
-      return html(readFileSync(fixturePath));
+      return html(readFileSync(fixturePath, 'utf8') + `<script>
+        button('Cancel dictation').onclick = () => {
+          if (recorder?.state !== 'recording') return;
+          recorder.onstop = null;
+          recorder.stop();
+          stream.getTracks().forEach(track => track.stop());
+          button('Stop dictation').hidden = true;
+          button('Cancel dictation').hidden = true;
+        };
+      </script>`);
     default:
       return new Response(null, {status:404});
   }

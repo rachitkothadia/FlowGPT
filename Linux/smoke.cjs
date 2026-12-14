@@ -21,7 +21,7 @@ async function at(window, pathname) {
   return !contents.isLoadingMainFrame() && new URL(contents.getURL() || 'about:blank').pathname === pathname;
 }
 
-module.exports=async ({connection,authPopup,invoke,main,tray,history,settings,clipboard,shortcut,reportPath}) => {
+module.exports=async ({connection,authPopup,invoke,main,tray,history,settings,dictationActive,clipboard,shortcut,reportPath}) => {
   const checks={};
   const check=(name,test)=>{checks[name]=Boolean(test);assert.ok(test,name);};
   try {
@@ -55,7 +55,9 @@ module.exports=async ({connection,authPopup,invoke,main,tray,history,settings,cl
     await click(ui, '#toggle');
     await waitFor('Start dictation starts recording', async () => (await invoke('state')).recording);
     check('recorderActive',true);
+    await waitFor('Cancel is visible during recording', () => ui.executeJavaScript("!document.querySelector('#cancel').hidden"));
     await click(ui, '#cancel');
+    await waitFor('cancel cleanup completes', () => !dictationActive());
     await waitFor('Cancel dictation stops recording', () => ui.executeJavaScript("document.querySelector('#cancel').hidden"));
     check('cancelButton',!(await invoke('state')).recording && history().length===0);
     await click(ui, '#toggle');
@@ -73,6 +75,7 @@ module.exports=async ({connection,authPopup,invoke,main,tray,history,settings,cl
     await click(ui, '#history button');
     await waitFor('History Copy restores transcript', async () => await clipboard.readText()===history()[0]?.text);
     check('historyCopyButton',true);
+    await waitFor('dictation cleanup completes', () => !dictationActive());
     main.close();
     check('windowHidesWithBackgroundEnabled',!main.isVisible() && !main.isDestroyed());
   } finally {

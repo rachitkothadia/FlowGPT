@@ -317,7 +317,7 @@ async function start() {
   await main.loadFile(path.join(__dirname,'index.html'));
   if (!smoke) void openConnection(false).catch(failure);
   if (!process.argv.includes('--background') || !tray || !settings.background) showMain();
-  if (smoke) await require('./smoke.cjs')({connection:() => connection, authPopup:() => authPopup, invoke, main, tray, history:() => history, settings:() => settings,
+  if (smoke) await require('./smoke.cjs')({connection:() => connection, authPopup:() => authPopup, invoke, main, tray, history:() => history, settings:() => settings, dictationActive:() => Boolean(active),
     clipboard,shortcut:() => shortcutAvailable,reportPath});
 }
 
