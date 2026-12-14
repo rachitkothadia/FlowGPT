@@ -40,6 +40,7 @@ const validSettings = value => value && shortcuts.includes(value.shortcut) &&
 let main, connection, tray, active, settings=defaults, history=[], status={phase:'idle',message:'Ready'};
 let shortcutAvailable=false, launchError='', quitting=false, settingPending=false;
 let invokeGeneration=0, connectionLoad, fixtureProtocolInstalled=false;
+let authPopup;
 const secure = { sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true };
 const authHosts = new Set(['chatgpt.com','auth.openai.com','auth0.openai.com','accounts.google.com',
   'login.live.com','login.microsoftonline.com','appleid.apple.com','account.apple.com']);
@@ -72,7 +73,7 @@ function canRequestAudio(contents, details, types) {
 async function openConnection(show = true) {
   if (active) return;
   if (connection && !connection.isDestroyed()) {
-    if (show) connection.show();
+    if (show && !smoke) (authPopup || connection).show();
     if (connectionLoad) return connectionLoad;
     if (!connection.webContents.getURL()) return loadConnection(connection);
     return;
@@ -90,24 +91,31 @@ async function openConnection(show = true) {
     } catch { return false; }
   });
   if (smoke && !fixtureProtocolInstalled) {
-    partition.protocol.handle('https', request => {
-      const url=new URL(request.url);
-      if (url.origin !== domain || url.pathname !== '/fixture.html') return new Response('',{status:404});
-      return new Response(readFileSync(assets('fixture.html')),{headers:{'Content-Type':'text/html; charset=utf-8'}});
-    });
+    partition.protocol.handle('https', require('./auth-fixture.cjs')(assets('fixture.html')));
     fixtureProtocolInstalled=true;
   }
 
   connection=new BrowserWindow({title:'Connect ChatGPT',width:1000,height:720,show:show && !smoke,
     icon:assets('icon.png'),webPreferences:{...secure,session:partition,backgroundThrottling:false}});
   const contents=connection.webContents;
+  guardTopLevelNavigation(contents);
   contents.setWindowOpenHandler(({url}) => {
-    if (allowedURL(url)) void contents.loadURL(url).catch(() => {});
-    return {action:'deny'};
+    if (active || authPopup || !allowedURL(contents.getURL()) ||
+        (url !== 'about:blank' && !allowedURL(url))) return {action:'deny'};
+    return {
+      action:'allow',
+      overrideBrowserWindowOptions:{
+        parent:connection, show:!smoke, width:650, height:720,
+        webPreferences:{...secure,session:partition,backgroundThrottling:false}
+      }
+    };
   });
-  for (const event of ['will-navigate','will-redirect']) {
-    contents.on(event,(ev,url) => { if (!allowedURL(url)) ev.preventDefault(); });
-  }
+  contents.on('did-create-window', popup => {
+    authPopup=popup;
+    guardTopLevelNavigation(popup.webContents);
+    popup.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+    popup.on('closed', () => { if (authPopup === popup) authPopup=null; });
+  });
   contents.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) invokeGeneration++;
   });
@@ -118,8 +126,20 @@ async function openConnection(show = true) {
   connection.on('close',event => {
     if (!quitting) { event.preventDefault(); connection.hide(); }
   });
-  connection.on('closed',() => {connection=null;invokeGeneration++;});
+  connection.on('closed',() => {
+    authPopup?.destroy();
+    connection=null;
+    invokeGeneration++;
+  });
   await loadConnection(connection);
+}
+
+function guardTopLevelNavigation(contents) {
+  for (const event of ['will-navigate','will-redirect']) {
+    contents.on(event, details => {
+      if (details.isMainFrame !== false && !allowedURL(details.url)) details.preventDefault();
+    });
+  }
 }
 
 function loadConnection(window) {
@@ -128,7 +148,7 @@ function loadConnection(window) {
   let timeout;
   window.setTitle('Connecting to ChatGPT…');
   connectionLoad=Promise.race([
-    window.loadURL(smoke ? domain+'/fixture.html' : domain+'/'),
+    window.loadURL(smoke ? domain+'/fixture-sign-in' : domain+'/'),
     new Promise((_,reject) => { timeout=setTimeout(() => reject(Error('ChatGPT connection timed out.')),20000); })
   ]).then(() => {
     if (!window.isDestroyed()) window.setTitle('Connect ChatGPT');
@@ -205,9 +225,9 @@ function notify(message) {
 
 function toggle() {
   if (active) { active.stop=true; return active.done; }
-  if (launchError || !settings.microphone || !connection) {
+  if (launchError || !settings.microphone || !connection || authPopup) {
     showMain();
-    publish({phase:'error',message:launchError || 'Enable microphone and open Connect ChatGPT first.'});
+    publish({phase:'error',message:launchError || (authPopup ? 'Finish signing in to ChatGPT first.' : 'Enable microphone and open Connect ChatGPT first.')});
     return Promise.resolve();
   }
   const target = smoke ? Promise.resolve(null) : insertion.capture();
@@ -297,8 +317,7 @@ async function start() {
   await main.loadFile(path.join(__dirname,'index.html'));
   if (!smoke) void openConnection(false).catch(failure);
   if (!process.argv.includes('--background') || !tray || !settings.background) showMain();
-  if (smoke) await require('./smoke.cjs')({openConnection,invoke,toggle,publish,main,tray,history:() => history,
-    settings:async () => { await updateSettings({...settings,microphone:true,background:true}); },
+  if (smoke) await require('./smoke.cjs')({connection:() => connection, authPopup:() => authPopup, invoke, main, tray, history:() => history, settings:() => settings, dictationActive:() => Boolean(active),
     clipboard,shortcut:() => shortcutAvailable,reportPath});
 }
 
